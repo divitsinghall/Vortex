@@ -80,7 +80,8 @@ export function useRunFunction() {
             // While this is running, logs are streamed in real-time via WebSocket
             // The Rust runtime publishes to Redis, Go forwards to WebSocket
             const executeResponse = await axios.post<ExecuteResponse>(
-                `/api/execute/${function_id}`
+                `/api/execute/${function_id}`,
+                {}, // the server route accepts only JSON requests
             );
 
             const { output, logs, execution_time_ms } = executeResponse.data;

@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "node --experimental-strip-types --test src/store/useVortexStore.test.mjs"
+    "test": "node --experimental-strip-types --test src/store/useVortexStore.test.mjs src/lib/apiProxy.test.mjs"
   },
   "dependencies": {
     "@monaco-editor/react": "^4.7.0",

@@ -59,6 +59,12 @@ func send(r *fakeRunner, method, path, body string) *httptest.ResponseRecorder {
 	return response
 }
 
+// bodyOfSize returns a valid deploy request with the given number of bytes.
+func bodyOfSize(size int) string {
+	const start, end = `{"code": "`, `"}`
+	return start + strings.Repeat("a", size-len(start)-len(end)) + end
+}
+
 func TestDeployStatus(t *testing.T) {
 	tests := []struct {
 		name   string
@@ -68,6 +74,8 @@ func TestDeployStatus(t *testing.T) {
 		{"valid", `{"code": "return 1;"}`, http.StatusCreated},
 		{"not JSON", `not json`, http.StatusBadRequest},
 		{"empty code", `{"code": ""}`, http.StatusBadRequest},
+		{"exactly 1 MB", bodyOfSize(maxDeployBytes), http.StatusCreated},
+		{"over 1 MB", bodyOfSize(maxDeployBytes + 1), http.StatusRequestEntityTooLarge},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -89,6 +97,10 @@ func TestExecuteStatus(t *testing.T) {
 		status int
 	}{
 		{"success", testID, &fakeRunner{result: success}, http.StatusOK},
+		{"not a UUID", "abc", &fakeRunner{}, http.StatusBadRequest},
+		{"UUID without dashes", strings.ReplaceAll(testID, "-", ""), &fakeRunner{}, http.StatusBadRequest},
+		{"upper case UUID", strings.ToUpper(testID), &fakeRunner{}, http.StatusBadRequest},
+		{"path in the ID", "..%2F" + testID, &fakeRunner{}, http.StatusBadRequest},
 		{"unknown function", missingID, &fakeRunner{}, http.StatusNotFound},
 		{"too much output", testID, &fakeRunner{err: runner.ErrOutputTooLarge}, http.StatusUnprocessableEntity},
 		{"at capacity", testID, &fakeRunner{err: runner.ErrCapacityExceeded}, http.StatusServiceUnavailable},

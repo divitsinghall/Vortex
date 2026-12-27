@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -65,12 +64,7 @@ func runDeploy(cmd *cobra.Command, args []string) {
 	checkError(err, "Failed to encode request")
 
 	// Send request
-	client := &http.Client{Timeout: 30 * time.Second}
-	resp, err := client.Post(
-		apiURL+"/deploy",
-		"application/json",
-		bytes.NewReader(jsonBody),
-	)
+	resp, err := postJSON("/deploy", jsonBody, 30*time.Second)
 	checkError(err, "Failed to connect to API")
 	defer resp.Body.Close()
 
@@ -80,11 +74,8 @@ func runDeploy(cmd *cobra.Command, args []string) {
 
 	// Handle errors
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
-		var errResp map[string]interface{}
-		if json.Unmarshal(body, &errResp) == nil {
-			if msg, ok := errResp["error"].(string); ok {
-				fatal("Deploy failed: %s", msg)
-			}
+		if msg := errorMessage(body); msg != "" {
+			fatal("Deploy failed: %s", msg)
 		}
 		fatal("Deploy failed with status %d: %s", resp.StatusCode, string(body))
 	}

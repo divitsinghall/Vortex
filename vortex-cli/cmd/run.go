@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -57,12 +56,7 @@ func runFunction(cmd *cobra.Command, args []string) {
 	fmt.Println()
 
 	// Send execute request
-	client := &http.Client{Timeout: 60 * time.Second}
-	resp, err := client.Post(
-		apiURL+"/execute/"+functionID,
-		"application/json",
-		bytes.NewReader([]byte("{}")),
-	)
+	resp, err := postJSON("/execute/"+functionID, []byte("{}"), 60*time.Second)
 	checkError(err, "Failed to connect to API")
 	defer resp.Body.Close()
 

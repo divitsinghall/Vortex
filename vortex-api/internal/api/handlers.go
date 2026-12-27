@@ -42,11 +42,20 @@ func NewHandler(s FunctionStore, r FunctionRunner) *Handler {
 	}
 }
 
-// RegisterRoutes sets up the API routes on the given router.
+// maxDeployBytes is the largest request body that /deploy accepts.
+const maxDeployBytes = 1 << 20
+
+// IsFunctionID reports whether id has the form that /deploy returns.
+func IsFunctionID(id string) bool {
+	// Parse also accepts other spellings of a UUID, such as one in braces
+	parsed, err := uuid.Parse(id)
+	return err == nil && parsed.String() == id
+}
+
+// RegisterRoutes sets up the routes that need the API token.
 func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Post("/deploy", h.HandleDeploy)
 	r.Post("/execute/{functionID}", h.HandleExecute)
-	r.Get("/health", h.HandleHealth)
 }
 
 // DeployRequest is the request body for POST /deploy.
@@ -67,7 +76,13 @@ func (h *Handler) HandleDeploy(w http.ResponseWriter, r *http.Request) {
 
 	// Parse request body
 	var req DeployRequest
+	r.Body = http.MaxBytesReader(w, r.Body, maxDeployBytes)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			WriteError(w, http.StatusRequestEntityTooLarge, "Request body is larger than 1 MB", err)
+			return
+		}
 		WriteError(w, http.StatusBadRequest, "Invalid JSON body", err)
 		return
 	}
@@ -110,8 +125,8 @@ func (h *Handler) HandleExecute(w http.ResponseWriter, r *http.Request) {
 
 	// Extract function ID from URL
 	functionID := chi.URLParam(r, "functionID")
-	if functionID == "" {
-		WriteError(w, http.StatusBadRequest, "Missing function_id", nil)
+	if !IsFunctionID(functionID) {
+		WriteError(w, http.StatusBadRequest, "Invalid function ID", nil)
 		return
 	}
 

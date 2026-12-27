@@ -35,6 +35,21 @@ func TestExecuteReturnsScriptErrors(t *testing.T) {
 	}
 }
 
+func TestRuntimeDoesNotInheritSecrets(t *testing.T) {
+	t.Setenv("MINIO_SECRET_KEY", "secret")
+	fakeRuntime := writeFakeRuntime(t,
+		`echo "{\"output\":\"$MINIO_SECRET_KEY\",\"logs\":[],\"execution_time_ms\":1}"`)
+
+	r := NewProcessRunner(ProcessRunnerConfig{BinaryPath: fakeRuntime})
+	result, err := r.Execute(context.Background(), "env-test", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Output != "" {
+		t.Fatalf("the runtime can read %q from the environment", result.Output)
+	}
+}
+
 func TestParallelCallsToOneFunction(t *testing.T) {
 	// A fake runtime that starts slowly and returns its code as the output
 	fakeRuntime := writeFakeRuntime(t, `sleep 0.0$(($$ % 10))

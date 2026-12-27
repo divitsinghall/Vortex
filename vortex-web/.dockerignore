@@ -1,0 +1,5 @@
+node_modules
+.next
+
+# Can hold the API token, which must not end up in the image
+.env*

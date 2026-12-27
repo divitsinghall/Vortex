@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useCallback } from 'react';
+import axios from 'axios';
 import { useVortexStore, LogEntry } from '@/store/useVortexStore';
 
 // Next.js replaces this value at build time
@@ -30,38 +31,63 @@ export function useLogStream(functionId: string | null) {
             return;
         }
 
-        const wsUrl = `${WS_BASE_URL}/ws/${functionId}`;
+        let stopped = false;
+        let ws: WebSocket | null = null;
 
-        console.log(`[useLogStream] Connecting to ${wsUrl}`);
-        const ws = new WebSocket(wsUrl);
-        wsRef.current = ws;
-
-        ws.onopen = () => {
-            console.log(`[useLogStream] Connected to log stream for ${functionId}`);
-        };
-
-        ws.onmessage = (event) => {
+        const connect = async () => {
+            let ticket = '';
             try {
-                // Parse the log entry JSON from the Rust runtime
-                const logEntry: LogEntry = JSON.parse(event.data);
-                // Append to the console output in real-time
-                appendLog(logEntry);
-            } catch (e) {
-                console.error('[useLogStream] Failed to parse log message:', e);
+                const response = await axios.post<{ ticket: string }>(`/api/ws-ticket/${functionId}`, {});
+                ticket = response.data.ticket;
+            } catch {
+                console.error('[useLogStream] Could not get a ticket, so this run has no live logs');
+                return;
             }
-        };
+            // The run can end while the ticket is on its way
+            if (stopped) {
+                return;
+            }
 
-        ws.onerror = (error) => {
-            console.error('[useLogStream] WebSocket error:', error);
-        };
+            let wsUrl = `${WS_BASE_URL}/ws/${functionId}`;
+            // Not logged below, because the ticket is a secret
+            if (ticket) {
+                wsUrl += `?ticket=${ticket}`;
+            }
 
-        ws.onclose = (event) => {
-            console.log(`[useLogStream] Disconnected from log stream (code: ${event.code})`);
+            console.log(`[useLogStream] Connecting to log stream for ${functionId}`);
+            ws = new WebSocket(wsUrl);
+            wsRef.current = ws;
+
+            ws.onopen = () => {
+                console.log(`[useLogStream] Connected to log stream for ${functionId}`);
+            };
+
+            ws.onmessage = (event) => {
+                try {
+                    // Parse the log entry JSON from the Rust runtime
+                    const logEntry: LogEntry = JSON.parse(event.data);
+                    // Append to the console output in real-time
+                    appendLog(logEntry);
+                } catch (e) {
+                    console.error('[useLogStream] Failed to parse log message:', e);
+                }
+            };
+
+            // The event is not logged, because it holds the address with the ticket
+            ws.onerror = () => {
+                console.error('[useLogStream] WebSocket error');
+            };
+
+            ws.onclose = (event) => {
+                console.log(`[useLogStream] Disconnected from log stream (code: ${event.code})`);
+            };
         };
+        connect();
 
         // Cleanup on unmount or when dependencies change
         return () => {
-            if (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING) {
+            stopped = true;
+            if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
                 console.log('[useLogStream] Closing WebSocket connection');
                 ws.close();
             }

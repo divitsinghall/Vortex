@@ -8,6 +8,7 @@ package ws
 
 import (
 	"context"
+	"errors"
 	"log"
 	"net/http"
 	"slices"
@@ -15,6 +16,8 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/gorilla/websocket"
 	"github.com/redis/go-redis/v9"
+
+	"github.com/vortex/vortex-api/internal/api"
 )
 
 // Handler manages WebSocket connections for log streaming.
@@ -23,13 +26,20 @@ type Handler struct {
 	Redis *redis.Client
 	// WebSocket upgrader configuration
 	Upgrader websocket.Upgrader
+	// tickets is nil when connections do not need a ticket
+	tickets *ticketStore
 }
 
 // NewHandler creates a new WebSocket handler with the given Redis client.
 // Only websites in allowedOrigins can connect from a browser.
-func NewHandler(redisClient *redis.Client, allowedOrigins []string) *Handler {
+func NewHandler(redisClient *redis.Client, allowedOrigins []string, requireTicket bool) *Handler {
+	var tickets *ticketStore
+	if requireTicket {
+		tickets = newTicketStore()
+	}
 	return &Handler{
-		Redis: redisClient,
+		tickets: tickets,
+		Redis:   redisClient,
 		Upgrader: websocket.Upgrader{
 			CheckOrigin: func(r *http.Request) bool {
 				origin := r.Header.Get("Origin")
@@ -51,7 +61,44 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Get("/ws/{functionID}", h.HandleLogStream)
 }
 
-// HandleLogStream handles GET /ws/{functionID}
+// RegisterTicketRoute registers the route that needs the API token.
+func (h *Handler) RegisterTicketRoute(r chi.Router) {
+	r.Post("/ws-ticket/{functionID}", h.HandleTicket)
+}
+
+// TicketResponse is the response body for POST /ws-ticket/{functionID}.
+type TicketResponse struct {
+	Ticket string `json:"ticket"` // empty when no ticket is needed
+}
+
+// HandleTicket handles POST /ws-ticket/{functionID}
+//
+// Browsers cannot send a token with a WebSocket, so they send a ticket that
+// works once, for one function, for 30 seconds.
+func (h *Handler) HandleTicket(w http.ResponseWriter, r *http.Request) {
+	functionID := chi.URLParam(r, "functionID")
+	if !api.IsFunctionID(functionID) {
+		api.WriteError(w, http.StatusBadRequest, "Invalid function ID", nil)
+		return
+	}
+	if h.tickets == nil {
+		api.WriteJSON(w, http.StatusOK, TicketResponse{})
+		return
+	}
+
+	value, err := h.tickets.issue(functionID)
+	if errors.Is(err, errTooManyTickets) {
+		api.WriteError(w, http.StatusServiceUnavailable, "Too many log streams are being opened, try again later", err)
+		return
+	}
+	if err != nil {
+		api.WriteError(w, http.StatusInternalServerError, "Failed to create a ticket", err)
+		return
+	}
+	api.WriteJSON(w, http.StatusOK, TicketResponse{Ticket: value})
+}
+
+// HandleLogStream handles GET /ws/{functionID}?ticket=...
 //
 // This endpoint upgrades the HTTP connection to a WebSocket and subscribes
 // to the Redis channel `logs:{functionID}`. All messages published to that
@@ -77,8 +124,12 @@ func (h *Handler) RegisterRoutes(r chi.Router) {
 //  4. On disconnect: close Redis subscription, close WebSocket
 func (h *Handler) HandleLogStream(w http.ResponseWriter, r *http.Request) {
 	functionID := chi.URLParam(r, "functionID")
-	if functionID == "" {
-		http.Error(w, "Missing function_id", http.StatusBadRequest)
+	if !api.IsFunctionID(functionID) {
+		api.WriteError(w, http.StatusBadRequest, "Invalid function ID", nil)
+		return
+	}
+	if h.tickets != nil && !h.tickets.redeem(r.URL.Query().Get("ticket"), functionID) {
+		api.WriteError(w, http.StatusUnauthorized, "Missing, used or expired ticket", nil)
 		return
 	}
 

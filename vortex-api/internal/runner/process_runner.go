@@ -100,6 +100,9 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 	}
 	cmd := exec.CommandContext(execCtx, r.binaryPath, args...)
 
+	// Not nil, because nil would pass on the storage password and the API token
+	cmd.Env = []string{}
+
 	// Not a temp file, because parallel calls to one function would share it
 	cmd.Stdin = strings.NewReader(code)
 

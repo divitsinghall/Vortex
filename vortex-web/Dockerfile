@@ -10,10 +10,9 @@ WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
 COPY . .
 
-# Next.js fixes both addresses at build time, so they cannot be set when the container starts
-ARG NEXT_PUBLIC_API_URL=http://localhost:8080
+# Next.js fixes this address at build time, so it cannot be set when the container starts.
+# Never pass the API token here. Anyone who has the image can read build arguments.
 ARG NEXT_PUBLIC_WS_URL=ws://localhost:8080
-ENV NEXT_PUBLIC_API_URL=$NEXT_PUBLIC_API_URL
 ENV NEXT_PUBLIC_WS_URL=$NEXT_PUBLIC_WS_URL
 
 ENV NEXT_TELEMETRY_DISABLED=1

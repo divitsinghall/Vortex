@@ -400,11 +400,29 @@ npm run dev
 | `MINIO_ACCESS_KEY` | `minioadmin` | MinIO access key |
 | `MINIO_SECRET_KEY` | `minioadmin` | MinIO secret key |
 | `VORTEX_RUNTIME_PATH` | Auto-detected | Path to Rust binary |
-| `VORTEX_ALLOWED_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Websites that may open a log stream, separated by commas |
+| `VORTEX_ALLOWED_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Addresses of the dashboard, separated by commas. Read by the API and the dashboard server |
+| `VORTEX_API_TOKEN` | not set | Token that the API requires. Read by the API, the dashboard server and the CLI |
+| `VORTEX_API_URL` | `http://localhost:8080` | API address that the dashboard server uses |
+
+### API Token
+
+Set `VORTEX_API_TOKEN` to protect the API. Without it, requests are not checked.
+
+```bash
+export VORTEX_API_TOKEN="$(openssl rand -hex 32)"
+docker compose up --build
+vortex deploy index.js   # the CLI reads the same variable
+```
+
+The dashboard server adds the token to its calls, so the browser never receives it. The dashboard has no login, so anyone who can open it can run code through it. For this reason, Docker Compose publishes the dashboard and the API on `127.0.0.1` only.
+
+Log stream tickets are kept in memory, so this works with one API server only.
 
 ---
 
 ## 📚 API Reference
+
+When `VORTEX_API_TOKEN` is set, every `POST` request needs the header `Authorization: Bearer <token>`. Otherwise the status is `401`.
 
 ### `POST /deploy`
 
@@ -422,6 +440,8 @@ curl -X POST http://localhost:8080/deploy \
   "function_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 }
 ```
+
+Errors: `400` invalid JSON or empty code, `413` body larger than 1 MB.
 
 ### `POST /execute/{function_id}`
 
@@ -455,7 +475,7 @@ If the function throws, the status is `422` and the response has the error and t
 }
 ```
 
-Other errors: `404` unknown function, `422` too much output, `503` all workers busy, `504` timeout.
+Other errors: `400` invalid function ID, `404` unknown function, `422` too much output, `503` all workers busy, `504` timeout.
 
 ### `GET /health`
 
@@ -477,6 +497,8 @@ curl http://localhost:8080/health
 ### `WebSocket /ws/{function_id}`
 
 Real-time log streaming during execution.
+
+When `VORTEX_API_TOKEN` is set, first call `POST /ws-ticket/{function_id}`. It returns `{"ticket": "..."}`. Add the ticket to the address as `?ticket=...`. It works once, for that function, for 30 seconds.
 
 ```javascript
 const ws = new WebSocket('ws://localhost:8080/ws/a1b2c3d4-...');

@@ -5,7 +5,8 @@ services:
       dockerfile: Dockerfile.backend
     container_name: vortex-backend
     ports:
-      - "8080:8080"
+      # Local only, because the token is optional
+      - "127.0.0.1:8080:8080"
     environment:
       REDIS_ADDR: redis:6379
       MINIO_ENDPOINT: minio:9000
@@ -13,6 +14,8 @@ services:
       MINIO_SECRET_KEY: minioadmin
       MINIO_BUCKET: vortex-functions
       VORTEX_RUNTIME_PATH: /usr/local/bin/vortex-runtime
+      # Optional. Set it in the shell or in a .env file next to this one.
+      VORTEX_API_TOKEN: ${VORTEX_API_TOKEN:-}
     depends_on:
       minio:
         condition: service_healthy
@@ -35,15 +38,17 @@ services:
       context: ./vortex-web
       dockerfile: Dockerfile
       args:
-        # Used by the Next.js server, inside the compose network
-        NEXT_PUBLIC_API_URL: http://backend:8080
         # Used by the browser, outside the compose network
         NEXT_PUBLIC_WS_URL: ws://localhost:8080
     container_name: vortex-frontend
     ports:
-      - "3000:3000"
+      # Local only, because the dashboard has no login
+      - "127.0.0.1:3000:3000"
     environment:
       NODE_ENV: production
+      # Used by the Next.js server, inside the compose network
+      VORTEX_API_URL: http://backend:8080
+      VORTEX_API_TOKEN: ${VORTEX_API_TOKEN:-}
     depends_on:
       backend:
         condition: service_healthy
