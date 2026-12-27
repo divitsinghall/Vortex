@@ -1,0 +1,147 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    name: Go (${{ matrix.module }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        module: [vortex-api, vortex-cli]
+    defaults:
+      run:
+        working-directory: ${{ matrix.module }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: ${{ matrix.module }}/go.mod
+          cache-dependency-path: ${{ matrix.module }}/go.sum
+
+      - name: Check formatting
+        run: |
+          files=$(gofmt -l .)
+          if [ -n "$files" ]; then
+            echo "Run gofmt -w on these files:"
+            echo "$files"
+            exit 1
+          fi
+
+      - run: go vet ./...
+      - run: go test -race ./...
+
+  rust:
+    name: Rust
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: vortex-runtime
+    steps:
+      - uses: actions/checkout@v7
+
+      # Same version as Dockerfile.backend
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.88.0 --profile minimal --component rustfmt,clippy
+          rustup default 1.88.0
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            vortex-runtime/target
+          key: rust-1.88.0-${{ runner.os }}-${{ hashFiles('vortex-runtime/Cargo.lock') }}
+
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - run: cargo test --locked
+
+  dashboard:
+    name: Dashboard
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: vortex-web
+    steps:
+      - uses: actions/checkout@v7
+
+      # The tests import TypeScript files directly, which needs Node 22
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: vortex-web/package-lock.json
+
+      - run: npm ci
+      - run: npm run lint
+      - run: npm test
+      - run: npm run build
+
+  end-to-end:
+    name: End to end (amd64)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      # Compose names the images after the project, and the build steps use the same names
+      COMPOSE_PROJECT_NAME: vortex
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that this is an amd64 machine
+        run: test "$(uname -m)" = "x86_64"
+
+      - uses: docker/setup-buildx-action@v4
+
+      - name: Build the backend image
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: Dockerfile.backend
+          load: true
+          tags: vortex-backend
+          cache-from: type=gha,scope=backend
+          cache-to: type=gha,scope=backend,mode=max
+
+      - name: Build the dashboard image
+        uses: docker/build-push-action@v7
+        with:
+          context: vortex-web
+          load: true
+          tags: vortex-frontend
+          cache-from: type=gha,scope=frontend
+          cache-to: type=gha,scope=frontend,mode=max
+
+      - name: Test without a token
+        run: |
+          docker compose up -d --no-build
+          ./scripts/e2e.sh
+          docker compose down -v
+
+      - name: Test with a token
+        env:
+          VORTEX_API_TOKEN: e2e-test-token
+        run: |
+          docker compose up -d --no-build
+          ./scripts/e2e.sh
+
+      - name: Print container logs
+        if: failure()
+        run: |
+          docker compose ps -a
+          docker compose logs --no-color
+
+      - name: Clean up
+        if: always()
+        run: docker compose down -v
