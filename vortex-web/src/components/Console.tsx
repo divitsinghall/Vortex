@@ -48,6 +48,19 @@ function StatusBadge({ status }: { status: ExecutionStatus }) {
 }
 
 /**
+ * Text color for a log line
+ */
+function logColor(level: string): string {
+    if (level === 'error') {
+        return 'text-red-400';
+    }
+    if (level === 'warn') {
+        return 'text-amber-400';
+    }
+    return 'text-emerald-400';
+}
+
+/**
  * Format JSON output with syntax highlighting
  */
 function JsonOutput({ data }: { data: unknown }) {
@@ -154,7 +167,7 @@ export function Console() {
                                     <span className="text-muted-foreground/60 text-xs font-mono min-w-[80px] pt-0.5">
                                         {log.timestamp}
                                     </span>
-                                    <span className="text-emerald-400 whitespace-pre-wrap break-all">
+                                    <span className={`${logColor(log.level)} whitespace-pre-wrap break-all`}>
                                         [{log.level}] {log.message}
                                     </span>
                                 </div>
