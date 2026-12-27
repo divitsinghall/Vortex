@@ -546,6 +546,27 @@ mod tests {
     }
 
     #[test]
+    fn test_timer_delays_are_rounded_down() {
+        run_with_v8(|| async {
+            let mut worker = VortexWorker::new().unwrap();
+            let code = r#"
+                const delays = [1.5, -5, NaN, Infinity, -Infinity, 'abc', undefined, null, {}];
+                for (const delay of delays) {
+                    setTimeout(() => console.log('timeout'), delay);
+                    const id = setInterval(() => {
+                        clearInterval(id);
+                        console.log('interval');
+                    }, delay);
+                }
+            "#;
+            let result = worker.run(code).await;
+            assert_eq!(result.error, None);
+            assert_eq!(result.logs.len(), 18);
+            assert!(result.execution_time_ms < 1000);
+        });
+    }
+
+    #[test]
     fn test_log_levels() {
         run_with_v8(|| async {
             let mut worker = VortexWorker::new().unwrap();

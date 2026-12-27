@@ -39,8 +39,17 @@ let nextTimerId = 0;
 // Maps a timer id to the promise of its current sleep. Clearing a timer removes its id.
 const activeTimers = new Map();
 
+function toWholeMilliseconds(delay) {
+    const ms = Math.floor(Number(delay));
+    // NaN, Infinity and negative delays cannot be slept for
+    if (!Number.isFinite(ms) || ms < 0) {
+        return 0;
+    }
+    return ms;
+}
+
 function sleep(id, delay) {
-    const promise = ops.op_sleep(BigInt(Math.max(0, delay)));
+    const promise = ops.op_sleep(BigInt(toWholeMilliseconds(delay)));
     activeTimers.set(id, promise);
     return promise;
 }
