@@ -1,10 +1,4 @@
-// Package main is the entrypoint for the Vortex API server.
-//
-// This server orchestrates the Vortex FaaS platform by:
-// - Accepting function deployments via POST /deploy
-// - Executing functions via POST /execute/{id}
-// - Managing function storage in MinIO (S3-compatible)
-// - Invoking the Rust vortex-runtime binary for JavaScript execution
+// Package main starts the Vortex API server.
 package main
 
 import (
@@ -34,7 +28,6 @@ func main() {
 	log.SetFlags(log.LstdFlags | log.Lshortfile)
 	log.Println("Starting Vortex API Server...")
 
-	// Configuration (could be loaded from env vars in production)
 	redisAddr := getEnv("REDIS_ADDR", "localhost:6379")
 	redisURL := "redis://" + redisAddr
 
@@ -55,15 +48,13 @@ func main() {
 			BinaryPath:     getRuntimePath(),
 			MaxConcurrent:  10,
 			DefaultTimeout: 5 * time.Second,
-			RedisURL:       redisURL, // Pass Redis URL to runner for Rust binary
+			RedisURL:       redisURL,
 		},
 	}
 
-	// Create context that listens for shutdown signals
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Handle graceful shutdown
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
 
@@ -76,7 +67,6 @@ func main() {
 		log.Println("Tracing: on")
 	}
 
-	// Initialize storage layer (with retry logic for MinIO startup)
 	log.Println("Connecting to MinIO...")
 	blobStore, err := store.NewBlobStore(ctx, cfg.MinIO)
 	if err != nil {
@@ -84,26 +74,21 @@ func main() {
 	}
 	log.Println("Connected to MinIO successfully")
 
-	// Initialize execution engine
 	log.Printf("Initializing runner with max %d concurrent workers", cfg.Runner.MaxConcurrent)
 	processRunner := runner.NewProcessRunner(cfg.Runner)
 
-	// Initialize API handlers
 	handler := api.NewHandler(blobStore, processRunner)
 
-	// Initialize Redis client for WebSocket log streaming
 	log.Printf("Connecting to Redis at %s...", cfg.RedisAddr)
 	redisClient := redis.NewClient(&redis.Options{
 		Addr: cfg.RedisAddr,
 	})
-	// Test Redis connection
 	if _, err := redisClient.Ping(ctx).Result(); err != nil {
 		log.Printf("Warning: Redis connection failed (log streaming disabled): %v", err)
 	} else {
 		log.Println("Connected to Redis successfully")
 	}
 
-	// Initialize WebSocket handler for real-time log streaming
 	requireTicket := cfg.APIToken != ""
 	wsHandler := ws.NewHandler(redisClient, cfg.AllowedOrigins, requireTicket)
 	if requireTicket {
@@ -114,7 +99,6 @@ func main() {
 
 	r := newRouter(handler, wsHandler, cfg.APIToken, 30*time.Second)
 
-	// Create HTTP server
 	server := &http.Server{
 		Addr:         cfg.ServerAddr,
 		Handler:      r,
@@ -123,7 +107,6 @@ func main() {
 		IdleTimeout:  60 * time.Second,
 	}
 
-	// Start server in goroutine
 	go func() {
 		log.Printf("Server listening on %s", cfg.ServerAddr)
 		log.Println("Endpoints:")
@@ -138,15 +121,12 @@ func main() {
 		}
 	}()
 
-	// Wait for shutdown signal
 	sig := <-sigChan
 	log.Printf("Received signal %v, shutting down gracefully...", sig)
 
-	// Create shutdown context with timeout
 	shutdownCtx, shutdownCancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer shutdownCancel()
 
-	// Attempt graceful shutdown
 	if err := server.Shutdown(shutdownCtx); err != nil {
 		log.Printf("Server forced to shutdown: %v", err)
 	}
@@ -167,8 +147,8 @@ func newRouter(handler *api.Handler, wsHandler *ws.Handler, apiToken string, res
 
 	r.Use(middleware.RequestID)
 	r.Use(middleware.RealIP)
-	r.Use(requestLogger(os.Stdout)) // Logs all requests
-	r.Use(middleware.Recoverer)     // Recovers from panics
+	r.Use(requestLogger(os.Stdout))
+	r.Use(middleware.Recoverer)
 
 	// Only the REST routes, because a log stream stays open for as long as the client wants
 	r.Group(func(r chi.Router) {
@@ -205,17 +185,16 @@ func (f pathFormatter) NewLogEntry(r *http.Request) middleware.LogEntry {
 	return f.LogFormatter.NewLogEntry(logged)
 }
 
-// Config holds all configuration for the server.
 type Config struct {
 	ServerAddr     string
-	RedisAddr      string   // Redis address for pub/sub log streaming
+	RedisAddr      string
 	APIToken       string   // empty when the API needs no token
 	AllowedOrigins []string // websites that may open a log stream
 	MinIO          store.BlobStoreConfig
 	Runner         runner.ProcessRunnerConfig
 }
 
-// getEnv returns an environment variable or a default value.
+// getEnv treats an empty variable as not set.
 func getEnv(key, defaultValue string) string {
 	if value := os.Getenv(key); value != "" {
 		return value
@@ -232,19 +211,13 @@ func splitList(value string) []string {
 	return items
 }
 
-// getRuntimePath finds the vortex-runtime binary.
-// It looks in several locations:
-// 1. VORTEX_RUNTIME_PATH environment variable
-// 2. ../vortex-runtime/target/debug/vortex-runtime (development)
-// 3. ../vortex-runtime/target/release/vortex-runtime (release)
-// 4. ./vortex-runtime (current directory)
+// getRuntimePath looks in the build folders of this repo when VORTEX_RUNTIME_PATH is not set,
+// so local development works without settings. A debug build is used before a release build.
 func getRuntimePath() string {
-	// Check environment variable first
 	if path := os.Getenv("VORTEX_RUNTIME_PATH"); path != "" {
 		return path
 	}
 
-	// Get the directory of the current executable
 	execPath, err := os.Executable()
 	if err != nil {
 		log.Printf("Warning: could not determine executable path: %v", err)
@@ -252,7 +225,6 @@ func getRuntimePath() string {
 	}
 	execDir := filepath.Dir(execPath)
 
-	// Check common development paths
 	candidates := []string{
 		filepath.Join(execDir, "..", "vortex-runtime", "target", "debug", "vortex-runtime"),
 		filepath.Join(execDir, "..", "vortex-runtime", "target", "release", "vortex-runtime"),
@@ -270,7 +242,6 @@ func getRuntimePath() string {
 		}
 	}
 
-	// Default to current directory
 	log.Println("Warning: vortex-runtime not found, using default path ./vortex-runtime")
 	return "./vortex-runtime"
 }

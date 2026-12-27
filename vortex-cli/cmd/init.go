@@ -6,7 +6,6 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// Sample JavaScript code for new functions
 const sampleCode = `// Welcome to Vortex!
 //
 // This is a sample serverless function.
@@ -27,7 +26,6 @@ console.log("Result:", JSON.stringify(result, null, 2));
 return result;
 `
 
-// initCmd represents the init command
 var initCmd = &cobra.Command{
 	Use:   "init",
 	Short: "Initialize a new Vortex function",
@@ -46,14 +44,12 @@ func runInit(cmd *cobra.Command, args []string) {
 
 	filename := "index.js"
 
-	// Check if file already exists
 	if fileExists(filename) {
 		printError("File %s already exists. Refusing to overwrite.", filename)
 		printInfo("Use a different directory or remove the existing file.")
 		os.Exit(1)
 	}
 
-	// Write sample code
 	err := os.WriteFile(filename, []byte(sampleCode), 0644)
 	checkError(err, "Failed to create file")
 

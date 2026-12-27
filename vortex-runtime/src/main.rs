@@ -1,8 +1,5 @@
-//! Vortex Runtime CLI
-//!
-//! This binary executes JavaScript files through the VortexWorker and outputs
-//! the execution result as JSON to stdout. It is designed to be invoked by
-//! the Vortex API (Go) for function execution.
+//! Command line program that runs one script and prints the result as JSON.
+//! The API starts it once for every call.
 //!
 //! Usage:
 //!   vortex-runtime <path-to-js-file> [options]
@@ -36,7 +33,7 @@ use deno_core::v8::V8;
 use serde::Serialize;
 use vortex_runtime::{Limits, LogEntry, VortexWorker};
 
-/// CLI output structure matching what the Go API expects.
+/// Must match ExecutionResult in the API.
 #[derive(Serialize)]
 struct CliOutput {
     output: Option<serde_json::Value>,
@@ -46,7 +43,7 @@ struct CliOutput {
     execution_time_ms: u64,
 }
 
-/// Log entry for CLI output (simpler format without chrono serialization issues).
+/// A log line with its time as text.
 #[derive(Serialize)]
 struct LogEntryOutput {
     timestamp: String,
@@ -67,7 +64,6 @@ impl From<LogEntry> for LogEntryOutput {
     }
 }
 
-/// Parsed CLI arguments
 struct CliArgs {
     file_path: String,
     redis_url: Option<String>,
@@ -76,7 +72,6 @@ struct CliArgs {
     limits: Limits,
 }
 
-/// Parses the value of a limit flag
 fn parse_limit(name: &str, value: &str) -> Result<usize> {
     let limit = value
         .parse()
@@ -89,7 +84,6 @@ fn parse_limit(name: &str, value: &str) -> Result<usize> {
     Ok(limit)
 }
 
-/// Parse command line arguments
 fn parse_args() -> Result<CliArgs> {
     let args: Vec<String> = env::args().collect();
 
@@ -114,7 +108,6 @@ fn parse_args() -> Result<CliArgs> {
     let mut trace_id: Option<String> = None;
     let mut limits = Limits::default();
 
-    // Parse optional arguments
     let mut i = 2;
     while i < args.len() {
         match args[i].as_str() {
@@ -190,7 +183,6 @@ async fn main() {
 }
 
 async fn run() -> Result<()> {
-    // Parse command line arguments
     let cli_args = parse_args()?;
 
     let code = if cli_args.file_path == "-" {
@@ -200,7 +192,6 @@ async fn run() -> Result<()> {
             .map_err(|e| anyhow!("Failed to read file '{}': {}", cli_args.file_path, e))?
     };
 
-    // Create Redis client if URL is provided
     let redis_client = if let Some(ref url) = cli_args.redis_url {
         Some(
             redis::Client::open(url.as_str())
@@ -210,7 +201,6 @@ async fn run() -> Result<()> {
         None
     };
 
-    // Create worker with optional Redis support
     let mut worker = VortexWorker::new_with_redis(
         redis_client,
         cli_args.function_id,
@@ -224,7 +214,6 @@ async fn run() -> Result<()> {
     // The process exits after this function, which would cut off the publish thread
     worker.flush_logs().await;
 
-    // Convert to CLI output format
     let output = CliOutput {
         output: result.output,
         error: result.error,
@@ -232,7 +221,6 @@ async fn run() -> Result<()> {
         execution_time_ms: result.execution_time_ms,
     };
 
-    // Output JSON to stdout
     let json =
         serde_json::to_string(&output).map_err(|e| anyhow!("Failed to serialize output: {e}"))?;
 

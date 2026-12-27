@@ -7,7 +7,7 @@ import dynamic from 'next/dynamic';
 // The default is 0.55.1, which contains a DOMPurify version with known vulnerabilities.
 const MONACO_URL = 'https://cdn.jsdelivr.net/npm/monaco-editor@0.58.0/min/vs';
 
-// Dynamically import Monaco to avoid SSR issues
+// Monaco needs a browser, so it is not rendered on the server
 const MonacoEditor = dynamic(
     () => import('@monaco-editor/react').then((mod) => {
         mod.loader.config({ paths: { vs: MONACO_URL } });
@@ -26,18 +26,11 @@ const MonacoEditor = dynamic(
     }
 );
 
-/**
- * Monaco Editor wrapper component
- * 
- * Uses VS Code's editor engine for a professional coding experience.
- * Configured with JavaScript as default language and dark theme.
- */
 export function Editor() {
     const { code, setCode } = useVortexStore();
 
     return (
         <div className="h-full flex flex-col bg-[#1e1e1e]">
-            {/* Editor header */}
             <div className="h-10 px-4 border-b border-border/50 flex items-center gap-2 bg-[#252526]">
                 <div className="flex items-center gap-2">
                     <div className="flex gap-1.5">
@@ -51,7 +44,6 @@ export function Editor() {
                 <span className="text-xs text-muted-foreground">JavaScript</span>
             </div>
 
-            {/* Monaco Editor */}
             <div className="flex-1">
                 <MonacoEditor
                     height="100%"

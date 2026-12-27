@@ -1,7 +1,4 @@
-// Package store provides the storage layer for Vortex functions.
-//
-// This package wraps the MinIO Go SDK to provide a simple interface for
-// storing and retrieving JavaScript function code from S3-compatible storage.
+// Package store keeps function code in MinIO.
 package store
 
 import (
@@ -16,18 +13,12 @@ import (
 	"github.com/minio/minio-go/v7/pkg/credentials"
 )
 
-// BlobStore wraps a MinIO client to store and retrieve function code.
-//
-// It handles:
-// - Connection retries during MinIO startup
-// - Automatic bucket verification
-// - Simple string-based storage/retrieval
+// BlobStore saves each function as the object functions/{id}.js.
 type BlobStore struct {
 	client     *minio.Client
 	bucketName string
 }
 
-// BlobStoreConfig holds configuration for connecting to MinIO.
 type BlobStoreConfig struct {
 	Endpoint        string
 	AccessKeyID     string
@@ -36,17 +27,12 @@ type BlobStoreConfig struct {
 	UseSSL          bool
 }
 
-// NewBlobStore creates a new BlobStore with connection retry logic.
-//
-// The retry logic is crucial because in containerized environments,
-// MinIO may not be immediately available when our service starts.
-// We implement exponential backoff to handle this gracefully.
+// NewBlobStore connects to MinIO. It tries 5 times with growing waits, because MinIO
+// may still be starting.
 func NewBlobStore(ctx context.Context, cfg BlobStoreConfig) (*BlobStore, error) {
 	var client *minio.Client
 	var err error
 
-	// Retry with exponential backoff: 1s, 2s, 4s, 8s, 16s
-	// This handles the case where MinIO is still starting up
 	maxRetries := 5
 	for i := 0; i < maxRetries; i++ {
 		client, err = minio.New(cfg.Endpoint, &minio.Options{
@@ -65,7 +51,6 @@ func NewBlobStore(ctx context.Context, cfg BlobStoreConfig) (*BlobStore, error) 
 			}
 		}
 
-		// Verify connection by checking if bucket exists
 		exists, err := client.BucketExists(ctx, cfg.BucketName)
 		if err != nil {
 			backoff := time.Duration(1<<i) * time.Second
@@ -80,7 +65,7 @@ func NewBlobStore(ctx context.Context, cfg BlobStoreConfig) (*BlobStore, error) 
 		}
 
 		if !exists {
-			// Bucket should be created by docker-compose, but create if missing
+			// Docker Compose creates the bucket, but local development may not
 			log.Printf("Bucket %s does not exist, creating...", cfg.BucketName)
 			err = client.MakeBucket(ctx, cfg.BucketName, minio.MakeBucketOptions{})
 			if err != nil {
@@ -98,10 +83,6 @@ func NewBlobStore(ctx context.Context, cfg BlobStoreConfig) (*BlobStore, error) 
 	return nil, fmt.Errorf("failed to connect to MinIO after %d retries: %w", maxRetries, err)
 }
 
-// SaveFunction stores JavaScript code in MinIO with the given function ID.
-//
-// The function ID is used to construct the object key: functions/{id}.js
-// Returns an error if the upload fails.
 func (s *BlobStore) SaveFunction(ctx context.Context, functionID, code string) error {
 	objectName := fmt.Sprintf("functions/%s.js", functionID)
 	reader := bytes.NewReader([]byte(code))
@@ -124,9 +105,7 @@ func (s *BlobStore) SaveFunction(ctx context.Context, functionID, code string) e
 	return nil
 }
 
-// GetFunction retrieves JavaScript code from MinIO by function ID.
-//
-// Returns the code as a string, or an error if the function doesn't exist.
+// GetFunction returns the code, or an error if the function does not exist.
 func (s *BlobStore) GetFunction(ctx context.Context, functionID string) (string, error) {
 	objectName := fmt.Sprintf("functions/%s.js", functionID)
 
@@ -144,13 +123,11 @@ func (s *BlobStore) GetFunction(ctx context.Context, functionID string) (string,
 	return string(data), nil
 }
 
-// FunctionExists checks if a function exists in MinIO.
 func (s *BlobStore) FunctionExists(ctx context.Context, functionID string) (bool, error) {
 	objectName := fmt.Sprintf("functions/%s.js", functionID)
 
 	_, err := s.client.StatObject(ctx, s.bucketName, objectName, minio.StatObjectOptions{})
 	if err != nil {
-		// Check if it's a "not found" error
 		errResponse := minio.ToErrorResponse(err)
 		if errResponse.Code == "NoSuchKey" {
 			return false, nil

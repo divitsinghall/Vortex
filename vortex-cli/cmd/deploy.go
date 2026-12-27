@@ -12,17 +12,16 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// DeployRequest matches the API's expected format
+// DeployRequest must match DeployRequest in the API.
 type DeployRequest struct {
 	Code string `json:"code"`
 }
 
-// DeployResponse matches the API's response format
+// DeployResponse must match DeployResponse in the API.
 type DeployResponse struct {
 	FunctionID string `json:"function_id"`
 }
 
-// deployCmd represents the deploy command
 var deployCmd = &cobra.Command{
 	Use:   "deploy <filename>",
 	Short: "Deploy a JavaScript function to Vortex",
@@ -43,12 +42,10 @@ func init() {
 func runDeploy(cmd *cobra.Command, args []string) {
 	filename := args[0]
 
-	// Validate file exists
 	if !fileExists(filename) {
 		fatal("File not found: %s", filename)
 	}
 
-	// Read file contents
 	code, err := os.ReadFile(filename)
 	checkError(err, "Failed to read file")
 
@@ -58,21 +55,17 @@ func runDeploy(cmd *cobra.Command, args []string) {
 
 	printInfo("Deploying %s (%d bytes)...", filepath.Base(filename), len(code))
 
-	// Prepare request
 	reqBody := DeployRequest{Code: string(code)}
 	jsonBody, err := json.Marshal(reqBody)
 	checkError(err, "Failed to encode request")
 
-	// Send request
 	resp, err := postJSON("/deploy", jsonBody, 30*time.Second)
 	checkError(err, "Failed to connect to API")
 	defer resp.Body.Close()
 
-	// Read response
 	body, err := io.ReadAll(resp.Body)
 	checkError(err, "Failed to read response")
 
-	// Handle errors
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
 		if msg := errorMessage(body); msg != "" {
 			fatal("Deploy failed: %s", msg)
@@ -80,12 +73,10 @@ func runDeploy(cmd *cobra.Command, args []string) {
 		fatal("Deploy failed with status %d: %s", resp.StatusCode, string(body))
 	}
 
-	// Parse success response
 	var deployResp DeployResponse
 	err = json.Unmarshal(body, &deployResp)
 	checkError(err, "Failed to parse response")
 
-	// Print success
 	printSuccess("Function deployed successfully!")
 	fmt.Println()
 	infoPrint("Function ID: ")

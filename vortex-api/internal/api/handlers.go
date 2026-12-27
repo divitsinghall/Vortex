@@ -30,13 +30,11 @@ type FunctionRunner interface {
 	MaxWorkers() int
 }
 
-// Handler holds dependencies for the API handlers.
 type Handler struct {
 	Store  FunctionStore
 	Runner FunctionRunner
 }
 
-// NewHandler creates a new Handler with the given dependencies.
 func NewHandler(s FunctionStore, r FunctionRunner) *Handler {
 	return &Handler{
 		Store:  s,
@@ -70,13 +68,10 @@ type DeployResponse struct {
 	FunctionID string `json:"function_id"`
 }
 
-// HandleDeploy handles POST /deploy
-//
-// Validates the code, generates a UUID, and stores the function in MinIO.
+// HandleDeploy handles POST /deploy.
 func (h *Handler) HandleDeploy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	// Parse request body
 	var req DeployRequest
 	r.Body = http.MaxBytesReader(w, r.Body, maxDeployBytes)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -89,23 +84,19 @@ func (h *Handler) HandleDeploy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Validate code is not empty
 	if req.Code == "" {
 		WriteError(w, http.StatusBadRequest, "Code cannot be empty", nil)
 		return
 	}
 
-	// Generate unique function ID
 	functionID := uuid.New().String()
 	tracing.SetFunctionID(ctx, functionID)
 
-	// Store function in MinIO
 	if err := h.Store.SaveFunction(ctx, functionID, req.Code); err != nil {
 		WriteError(w, http.StatusInternalServerError, "Failed to store function", err)
 		return
 	}
 
-	// Return success response
 	WriteJSON(w, http.StatusCreated, DeployResponse{
 		FunctionID: functionID,
 	})
@@ -120,13 +111,10 @@ type ExecuteResponse struct {
 	ExecutionTimeMs uint64            `json:"execution_time_ms"`
 }
 
-// HandleExecute handles POST /execute/{functionID}
-//
-// Retrieves the function from MinIO and executes it through the Rust runtime.
+// HandleExecute handles POST /execute/{functionID}.
 func (h *Handler) HandleExecute(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
-	// Extract function ID from URL
 	functionID := chi.URLParam(r, "functionID")
 	if !IsFunctionID(functionID) {
 		tracing.SetOutcome(ctx, "invalid_id")
@@ -161,10 +149,8 @@ func (h *Handler) HandleExecute(w http.ResponseWriter, r *http.Request) {
 	}
 	loadSpan.End()
 
-	// Execute through Rust runtime
 	result, err := h.Runner.Execute(ctx, functionID, code)
 	if err != nil {
-		// Handle specific error types
 		if errors.Is(err, runner.ErrCapacityExceeded) {
 			tracing.SetOutcome(ctx, "at_capacity")
 			WriteError(w, http.StatusServiceUnavailable, "Server at capacity, try again later", err)
@@ -217,7 +203,6 @@ type HealthResponse struct {
 	MaxWorkers    int    `json:"max_workers"`
 }
 
-// HandleHealth returns the health status of the server.
 func (h *Handler) HandleHealth(w http.ResponseWriter, r *http.Request) {
 	WriteJSON(w, http.StatusOK, HealthResponse{
 		Status:        "healthy",

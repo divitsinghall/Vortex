@@ -1,8 +1,4 @@
-//! Vortex Runtime - A V8 JavaScript runtime for the Vortex FaaS platform
-//!
-//! This crate provides a sandboxed JavaScript execution environment built on top of
-//! `deno_core` and the V8 engine. It captures console output, supports async/await,
-//! and provides execution timing metrics.
+//! Runs one JavaScript function in V8 and collects its output and logs.
 
 mod ops;
 mod worker;

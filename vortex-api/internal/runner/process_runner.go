@@ -25,7 +25,6 @@ type ExecutionResult struct {
 	ExecutionTimeMs uint64          `json:"execution_time_ms"`
 }
 
-// LogEntry is one line of console output.
 type LogEntry struct {
 	Timestamp string `json:"timestamp"`
 	Level     string `json:"level"`
@@ -57,7 +56,6 @@ type ProcessRunner struct {
 	redisURL       string // empty when live logs are off
 }
 
-// ProcessRunnerConfig holds the settings of a ProcessRunner.
 type ProcessRunnerConfig struct {
 	BinaryPath     string
 	MaxConcurrent  int           // most processes at once
@@ -112,7 +110,6 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 	// Not a temp file, because parallel calls to one function would share it
 	cmd.Stdin = strings.NewReader(code)
 
-	// cancel kills the process
 	stdout := &limitedBuffer{stop: cancel}
 	stderr := &limitedBuffer{stop: cancel}
 	cmd.Stdout = stdout
@@ -178,12 +175,10 @@ func (r *ProcessRunner) getSlot(ctx context.Context) bool {
 	}
 }
 
-// CurrentWorkers returns the number of currently running executions.
 func (r *ProcessRunner) CurrentWorkers() int {
 	return len(r.semaphore)
 }
 
-// MaxWorkers returns the maximum concurrent worker capacity.
 func (r *ProcessRunner) MaxWorkers() int {
 	return cap(r.semaphore)
 }

@@ -11,27 +11,25 @@ import (
 	"github.com/spf13/cobra"
 )
 
-// ExecuteResponse matches the API's response format
+// ExecuteResponse must match ExecuteResponse in the API.
 type ExecuteResponse struct {
 	Output          interface{} `json:"output"`
 	Logs            []LogEntry  `json:"logs"`
 	ExecutionTimeMs uint64      `json:"execution_time_ms"`
 }
 
-// ExecuteError matches the API's response when a function fails
+// ExecuteError must match ScriptErrorResponse in the API.
 type ExecuteError struct {
 	Message string     `json:"message"`
 	Logs    []LogEntry `json:"logs"`
 }
 
-// LogEntry represents a single log message from the function
 type LogEntry struct {
 	Level     string `json:"level"`
 	Message   string `json:"message"`
 	Timestamp string `json:"timestamp"`
 }
 
-// runCmd represents the run command
 var runCmd = &cobra.Command{
 	Use:   "run <function_id>",
 	Short: "Execute a deployed function",
@@ -55,16 +53,13 @@ func runFunction(cmd *cobra.Command, args []string) {
 	printInfo("Executing function %s...", functionID)
 	fmt.Println()
 
-	// Send execute request
 	resp, err := postJSON("/execute/"+functionID, []byte("{}"), 60*time.Second)
 	checkError(err, "Failed to connect to API")
 	defer resp.Body.Close()
 
-	// Read response
 	body, err := io.ReadAll(resp.Body)
 	checkError(err, "Failed to read response")
 
-	// Handle errors
 	if resp.StatusCode != http.StatusOK {
 		var errResp ExecuteError
 		if json.Unmarshal(body, &errResp) == nil && errResp.Message != "" {
@@ -74,19 +69,16 @@ func runFunction(cmd *cobra.Command, args []string) {
 		fatal("Execution failed with status %d: %s", resp.StatusCode, string(body))
 	}
 
-	// Parse response
 	var execResp ExecuteResponse
 	err = json.Unmarshal(body, &execResp)
 	checkError(err, "Failed to parse response")
 
 	printLogs(execResp.Logs)
 
-	// Display output
 	resultHeader := color.New(color.FgGreen, color.Bold)
 	resultHeader.Println("📦 Return Value:")
 	fmt.Println()
 
-	// Pretty print the output
 	if execResp.Output != nil {
 		prettyOutput, err := json.MarshalIndent(execResp.Output, "  ", "  ")
 		if err == nil {
@@ -99,12 +91,10 @@ func runFunction(cmd *cobra.Command, args []string) {
 	}
 	fmt.Println()
 
-	// Display execution time
 	timeColor := color.New(color.Faint)
 	timeColor.Printf("⏱  Executed in %dms\n", execResp.ExecutionTimeMs)
 }
 
-// printLogs shows the console output of a function, colored by level
 func printLogs(logs []LogEntry) {
 	if len(logs) == 0 {
 		return

@@ -1,7 +1,4 @@
-// Package main is the entry point for the vortex CLI.
-//
-// Build with: go build -o vortex .
-// Run with: ./vortex --help
+// Package main starts the vortex command.
 package main
 
 import (
