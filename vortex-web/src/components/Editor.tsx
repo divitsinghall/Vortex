@@ -3,9 +3,16 @@
 import { useVortexStore } from '@/store/useVortexStore';
 import dynamic from 'next/dynamic';
 
+// The browser downloads Monaco from this address and not from node_modules.
+// The default is 0.55.1, which contains a DOMPurify version with known vulnerabilities.
+const MONACO_URL = 'https://cdn.jsdelivr.net/npm/monaco-editor@0.58.0/min/vs';
+
 // Dynamically import Monaco to avoid SSR issues
 const MonacoEditor = dynamic(
-    () => import('@monaco-editor/react').then((mod) => mod.default),
+    () => import('@monaco-editor/react').then((mod) => {
+        mod.loader.config({ paths: { vs: MONACO_URL } });
+        return mod.default;
+    }),
     {
         ssr: false,
         loading: () => (
