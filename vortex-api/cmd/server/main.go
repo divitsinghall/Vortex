@@ -150,18 +150,17 @@ func newRouter(handler *api.Handler, wsHandler *ws.Handler, apiToken string, res
 	r.Use(requestLogger(os.Stdout))
 	r.Use(middleware.Recoverer)
 
+	// No token, because the container health check calls it. Not traced, because it is
+	// called every few seconds and would hide the real calls.
+	r.With(middleware.Timeout(restTimeout)).Get("/health", handler.HandleHealth)
+
 	// Only the REST routes, because a log stream stays open for as long as the client wants
 	r.Group(func(r chi.Router) {
 		r.Use(tracing.Middleware)
 		r.Use(middleware.Timeout(restTimeout))
-		// No token, because the container health check calls it
-		r.Get("/health", handler.HandleHealth)
-
-		r.Group(func(r chi.Router) {
-			r.Use(api.RequireToken(apiToken))
-			handler.RegisterRoutes(r)
-			wsHandler.RegisterTicketRoute(r)
-		})
+		r.Use(api.RequireToken(apiToken))
+		handler.RegisterRoutes(r)
+		wsHandler.RegisterTicketRoute(r)
 	})
 	wsHandler.RegisterRoutes(r)
 	return r

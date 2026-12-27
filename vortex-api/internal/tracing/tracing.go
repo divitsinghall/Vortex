@@ -1,4 +1,4 @@
-// Package tracing records one trace for each REST request with OpenTelemetry.
+// Package tracing records one trace for each REST request, except /health, with OpenTelemetry.
 //
 // A span may hold the function ID, the outcome, the status and times. Never add code,
 // output, log text, tokens, tickets or error messages, because these can hold user data.

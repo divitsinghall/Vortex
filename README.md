@@ -117,7 +117,7 @@ To stop Jaeger as well, use `docker compose --profile tracing down`.
 
 This is one call of `return 1`. Most of the 2.6 ms is the runtime process: starting it, loading V8 and exiting. Loading the code from MinIO takes 0.4 ms, and getting a slot takes almost nothing, because a call never waits for one.
 
-Spans hold the function ID, the outcome, the status and times. They never hold code, output, log text, tokens or tickets. When tracing is on, each log line has the trace ID.
+Spans hold the function ID, the outcome, the status and times. They never hold code, output, log text, tokens or tickets. When tracing is on, each log line has the trace ID. Health checks are not traced.
 
 ## Decisions
 

@@ -264,6 +264,16 @@ func TestSpansOfOtherRequests(t *testing.T) {
 	exporter := recordSpans(t)
 	url := tracedServer(t, "exit 1", 1, time.Second)
 
+	// Health checks are not traced, so this must not add a span
+	response, err := http.Get("http" + strings.TrimPrefix(url, "ws") + "/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		t.Errorf("health status is %d, want 200", response.StatusCode)
+	}
+
 	// The caller controls the path, so it must not be recorded
 	post(t, url, "/execute/secret-id", "Bearer "+testToken, "")
 	post(t, url, "/deploy", "Bearer wrong-token", `{"code": "secret code"}`)
