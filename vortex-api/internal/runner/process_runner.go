@@ -1,11 +1,4 @@
-// Package runner provides the execution engine for running JavaScript functions.
-//
-// This package handles the critical task of spawning external processes to run
-// user code in the Rust-based Vortex runtime. It implements several key patterns:
-//
-//   - Worker Pool: Limits concurrent executions using a buffered channel
-//   - Process Timeout: Prevents zombie processes via context cancellation
-//   - Resource Cleanup: Ensures processes are cleaned up
+// Package runner runs JavaScript functions in separate vortex-runtime processes.
 package runner
 
 import (
@@ -19,8 +12,7 @@ import (
 	"time"
 )
 
-// ExecutionResult represents the output from the Rust runtime.
-// This matches the JSON structure output by vortex-runtime.
+// ExecutionResult is the JSON that vortex-runtime prints.
 type ExecutionResult struct {
 	Output          interface{} `json:"output"`
 	Error           string      `json:"error"` // set when the script failed
@@ -28,71 +20,49 @@ type ExecutionResult struct {
 	ExecutionTimeMs uint64      `json:"execution_time_ms"`
 }
 
-// LogEntry represents a single log message captured from the runtime.
+// LogEntry is one line of console output.
 type LogEntry struct {
 	Timestamp string `json:"timestamp"`
 	Level     string `json:"level"`
 	Message   string `json:"message"`
 }
 
-// Common errors returned by the runner.
+// Errors that the API turns into specific status codes.
 var (
-	// ErrCapacityExceeded is returned when the worker pool is full.
-	// The API layer should translate this to 503 Service Unavailable.
+	// ErrCapacityExceeded means every worker slot is in use.
 	ErrCapacityExceeded = errors.New("execution capacity exceeded")
 
-	// ErrTimeout is returned when script execution exceeds the deadline.
-	// The API layer should translate this to 504 Gateway Timeout.
+	// ErrTimeout means the function ran past its time limit.
 	ErrTimeout = errors.New("execution timeout")
 
-	// ErrOutputTooLarge is returned when a process prints more than maxOutputBytes.
+	// ErrOutputTooLarge means the process printed more than maxOutputBytes.
 	ErrOutputTooLarge = errors.New("function output is too large")
 )
 
-// ProcessRunner executes JavaScript through the Rust vortex-runtime binary.
+// ProcessRunner runs each call in its own process, up to a fixed number at once.
 //
-// # Architecture
-//
-// The runner uses a semaphore pattern (buffered channel) to implement
-// a worker pool that limits concurrent process executions. This prevents
-// resource exhaustion on the host machine.
-//
-// # Zombie Process Prevention
-//
-// A critical concern when spawning external processes is the "zombie process"
-// problem - where a child process hangs indefinitely, consuming resources.
-//
-// We solve this using context.WithTimeout:
-//  1. Each execution gets a deadline (default: 5 seconds)
-//  2. When the context is cancelled, cmd.Wait() returns with an error
-//  3. We explicitly call cmd.Process.Kill() to send SIGKILL
-//  4. The defer cleanup ensures the process is always terminated
-//
-// This is a KEY INTERVIEW TALKING POINT for demonstrating understanding
-// of process lifecycle management in distributed systems.
+// The timeout stops runaway processes, which would hold a worker slot forever.
+// Zombies are a different problem: a zombie has exited, but its parent has not
+// waited for it. cmd.Run always waits, so no zombies are left behind.
 type ProcessRunner struct {
 	binaryPath     string
-	semaphore      chan struct{} // buffered channel acting as counting semaphore
+	semaphore      chan struct{} // holds one item per running process
 	defaultTimeout time.Duration
-	redisURL       string // Redis URL for real-time log streaming
+	redisURL       string // empty when live logs are off
 }
 
-// ProcessRunnerConfig holds configuration for the runner.
+// ProcessRunnerConfig holds the settings of a ProcessRunner.
 type ProcessRunnerConfig struct {
 	BinaryPath     string
-	MaxConcurrent  int           // size of the worker pool
-	DefaultTimeout time.Duration // max execution time per request
-	RedisURL       string        // Redis URL for real-time log streaming (optional)
+	MaxConcurrent  int           // most processes at once
+	DefaultTimeout time.Duration // time limit for one call
+	RedisURL       string        // optional, for live logs
 }
 
-// NewProcessRunner creates a new runner with the given configuration.
-//
-// The semaphore (buffered channel) is sized according to MaxConcurrent.
-// When the channel is full, new execution requests will fail fast
-// with ErrCapacityExceeded rather than blocking indefinitely.
+// NewProcessRunner creates a runner. Missing limits get default values.
 func NewProcessRunner(cfg ProcessRunnerConfig) *ProcessRunner {
 	if cfg.MaxConcurrent <= 0 {
-		cfg.MaxConcurrent = 10 // default to 10 concurrent workers
+		cfg.MaxConcurrent = 10
 	}
 	if cfg.DefaultTimeout <= 0 {
 		cfg.DefaultTimeout = 5 * time.Second
@@ -106,77 +76,25 @@ func NewProcessRunner(cfg ProcessRunnerConfig) *ProcessRunner {
 	}
 }
 
-// Execute runs JavaScript code through the Rust runtime.
+// Execute runs the code in a new process and returns its result.
 //
-// # Process Flow
-//
-//  1. Acquire semaphore slot (non-blocking) - returns 503 if full
-//  2. Spawn Rust binary with timeout context
-//  3. Send the code over stdin and capture stdout/stderr
-//  4. Parse JSON output
-//  5. Release semaphore slot (deferred)
-//
-// # The Context Timeout Pattern (Zombie Prevention)
-//
-// The ctx parameter should have a deadline. If the process runs longer
-// than the deadline:
-//
-//   - cmd.Wait() returns immediately with a context error
-//   - We catch this and explicitly kill the process
-//   - This ensures no orphaned processes consume resources
-//
-// Example:
-//
-//	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-//	defer cancel()
-//	result, err := runner.Execute(ctx, functionID, code)
+// An error in the script is not a Go error. It is reported in ExecutionResult.Error.
 func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*ExecutionResult, error) {
-	// -----------------------------------------------------------------
-	// STEP 1: Acquire semaphore slot (Worker Pool / Bulkheading Pattern)
-	// -----------------------------------------------------------------
-	// This non-blocking select is the key to backpressure:
-	// - If slots are available, we acquire one and proceed
-	// - If all slots are taken, we immediately return 503
-	// This prevents unbounded resource consumption under load.
+	// Fail at once when every slot is taken, so waiting calls cannot pile up
 	select {
 	case r.semaphore <- struct{}{}:
-		// Slot acquired. Defer release to ensure cleanup.
 		defer func() { <-r.semaphore }()
 	default:
-		// Pool is full - fail fast rather than queue indefinitely
-		// The API layer will translate this to HTTP 503
 		log.Printf("Worker pool full, rejecting execution for function %s", functionID)
 		return nil, ErrCapacityExceeded
 	}
 
-	// -----------------------------------------------------------------
-	// STEP 3: Set up execution timeout (Zombie Prevention)
-	// -----------------------------------------------------------------
-	// This is the critical pattern for preventing zombie processes.
-	//
-	// WHY THIS MATTERS:
-	// Without a timeout, a malicious or buggy script could run forever,
-	// consuming a worker slot indefinitely. In a production FaaS platform,
-	// this would lead to resource exhaustion attacks.
-	//
-	// HOW IT WORKS:
-	// 1. We create a child context with a deadline
-	// 2. exec.CommandContext ties the process lifecycle to this context
-	// 3. When the deadline expires, Go sends SIGKILL to the process
-	// 4. cmd.Wait() returns with a context.DeadlineExceeded error
-	// 5. We catch this and return ErrTimeout to the API layer
+	// The process is killed when this context ends
 	execCtx, cancel := context.WithTimeout(ctx, r.defaultTimeout)
 	defer cancel()
 
-	// -----------------------------------------------------------------
-	// STEP 4: Execute the Rust binary
-	// -----------------------------------------------------------------
-	// exec.CommandContext is KEY - it ensures the process is killed
-	// when the context is cancelled (either by timeout or parent cancellation).
-	//
-	// If Redis URL is configured, pass --redis-url and --function-id flags
-	// to enable real-time log streaming via Redis Pub/Sub.
-	args := []string{"-"} // read the code from stdin
+	// A dash tells the runtime to read the code from stdin
+	args := []string{"-"}
 	if r.redisURL != "" {
 		args = append(args, "--redis-url", r.redisURL, "--function-id", functionID)
 	}
@@ -197,28 +115,22 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 	err := cmd.Run()
 	elapsed := time.Since(startTime)
 
-	// -----------------------------------------------------------------
-	// STEP 5: Handle execution results
-	// -----------------------------------------------------------------
 	if stdout.exceeded || stderr.exceeded {
 		log.Printf("Function %s printed more than %d bytes and was stopped", functionID, maxOutputBytes)
 		return nil, ErrOutputTooLarge
 	}
 
 	if err != nil {
-		// Check if this was a timeout
 		if errors.Is(execCtx.Err(), context.DeadlineExceeded) {
 			log.Printf("Function %s timed out after %v", functionID, elapsed)
 			return nil, ErrTimeout
 		}
 
-		// Check if parent context was cancelled
 		if errors.Is(ctx.Err(), context.Canceled) {
 			log.Printf("Function %s cancelled by caller after %v", functionID, elapsed)
 			return nil, ctx.Err()
 		}
 
-		// Process exited with non-zero status
 		log.Printf("Function %s failed after %v: %v\nStderr: %s",
 			functionID, elapsed, err, stderr.data.String())
 		return nil, fmt.Errorf("execution failed: %w\nStderr: %s", err, stderr.data.String())
@@ -226,9 +138,6 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 
 	log.Printf("Function %s completed in %v", functionID, elapsed)
 
-	// -----------------------------------------------------------------
-	// STEP 6: Parse JSON output
-	// -----------------------------------------------------------------
 	var result ExecutionResult
 	if err := json.Unmarshal(stdout.data.Bytes(), &result); err != nil {
 		log.Printf("Failed to parse output for function %s: %v\nStdout: %s",
@@ -240,7 +149,6 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 }
 
 // CurrentWorkers returns the number of currently running executions.
-// Useful for monitoring and metrics.
 func (r *ProcessRunner) CurrentWorkers() int {
 	return len(r.semaphore)
 }
