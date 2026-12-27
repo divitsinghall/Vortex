@@ -153,6 +153,7 @@ I would build it if a load test with realistic functions showed that process sta
 - Ten calls at once that each return a list of millions of numbers can use up the 2 GB, and some of them then get a 500.
 - In script errors, column numbers on line 1 are 14 too high.
 - The dashboard loads its editor from a CDN, so it needs internet access.
+- `npm audit` reports `dompurify` (high) and `monaco-editor` (moderate). The newest stable Monaco, 0.58.0, contains that DOMPurify version, but both warnings need its `SAFE_FOR_TEMPLATES` option, which Monaco does not use.
 
 ## Tests
 
