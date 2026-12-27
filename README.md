@@ -2,7 +2,7 @@
 
 # ⚡ Vortex
 
-### A High-Performance, Geo-Distributed Serverless Runtime
+### A Serverless JavaScript Runner Built with Go, Rust and V8
 
 [![Rust](https://img.shields.io/badge/Rust-000000?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Go](https://img.shields.io/badge/Go-00ADD8?style=flat-square&logo=go&logoColor=white)](https://golang.org/)
@@ -11,7 +11,7 @@
 [![Redis](https://img.shields.io/badge/Redis-DC382D?style=flat-square&logo=redis&logoColor=white)](https://redis.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
 
-**Vortex is not a Docker wrapper.** It's a production-grade serverless platform that embeds V8 Isolates directly in Rust to achieve **sub-5ms cold starts**—100x faster than container-based solutions.
+Vortex stores JavaScript functions and runs them on demand. Each call runs in its own operating system process with its own V8 isolate, embedded in a Rust program.
 
 [Quick Start](#-quick-start) • [Architecture](#-architecture) • [Features](#-key-features) • [Documentation](#-usage-guide) • [Engineering](#-engineering-decisions)
 
@@ -23,7 +23,7 @@
 
 Vortex is a complete serverless platform inspired by Cloudflare Workers and AWS Lambda@Edge, built from scratch to demonstrate:
 
-- **V8 Isolate Architecture**: JavaScript execution in memory-isolated sandboxes without container overhead
+- **Process per Call**: Each call starts a new process with its own V8 isolate, so calls share no memory
 - **Go Control Plane**: HTTP API orchestration with concurrent worker pools
 - **Real-Time Observability**: Redis Pub/Sub log streaming via WebSocket
 - **Unified Deployment**: Multi-stage Docker builds packaging Rust and Go binaries
@@ -79,23 +79,18 @@ flowchart TB
 
 ## ✨ Key Features
 
-### ⚡ Zero-Copy Cold Starts
+### ⚡ V8 Startup Snapshot
 
-Traditional serverless platforms spin up containers for each function, incurring 100-500ms cold starts. Vortex uses **V8 Heap Snapshots** to pre-compile the JavaScript context at build time:
+`build.rs` runs `bootstrap.js` once at build time and saves the V8 heap to a file. Each new process loads that file instead of running the setup code again:
 
 ```rust
-// Build-time: Serialize V8 heap state
-let snapshot = JsRuntime::new(RuntimeOptions {
-    startup_snapshot: Some(BOOTSTRAP_SNAPSHOT),
-    ..Default::default()
-});
-
-// Runtime: Restore in <5ms
 let runtime = JsRuntime::new(RuntimeOptions {
-    startup_snapshot: Some(snapshot),
+    startup_snapshot: Some(STARTUP_SNAPSHOT),
     ..Default::default()
 });
 ```
+
+Startup time: TODO: measure
 
 ### 🔒 Secure Sandboxing
 
@@ -279,16 +274,11 @@ $ vortex run a1b2c3d4-e5f6-7890-abcd-ef1234567890
 
 ## 🔬 Engineering Decisions
 
-### Why V8 Isolates vs Docker Containers?
+### Why One Process per Call?
 
-| Metric | Docker Container | V8 Isolate |
-|--------|------------------|------------|
-| Cold Start | 100-500ms | <5ms |
-| Memory Overhead | 50-200MB | 2-10MB |
-| Startup Model | Fork + Exec | Heap Restore |
-| Isolation | Process-level | Memory-level |
+Each call runs in its own process with its own V8 isolate. A crash or a memory leak ends with that process, and calls share no memory. The cost is that every call has to start a process. Many isolates in one process would start faster, but they would be separated only by V8.
 
-Docker containers require kernel-level process isolation, filesystem mounting, and network namespace setup. V8 Isolates share the same process but maintain complete memory separation through V8's security model—the same technology that isolates browser tabs.
+All calls run inside the one backend container, so they share its file system, network and memory limit.
 
 ### The "TCP in Snapshot" Problem
 
@@ -515,7 +505,6 @@ ws.onmessage = (event) => {
 
 ## 🗺️ Roadmap
 
-- [ ] **Edge Deployment**: Geo-distributed runtime nodes
 - [ ] **Cron Triggers**: Scheduled function execution
 - [ ] **KV Storage**: Durable key-value store per function
 - [ ] **Metrics Dashboard**: Prometheus + Grafana integration
