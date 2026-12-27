@@ -16,6 +16,9 @@ Usage: bench/run.sh [--smoke] <command>
   summary    print the tables from the CSV files
 
 --smoke makes short runs and writes to bench/smoke instead of bench/results.
+
+If a number that summary.mjs compares differs by more than 10% between the rounds,
+the whole experiment gets 2 extra rounds. All rounds are kept and reported.
 EOF
   exit 2
 }
@@ -40,6 +43,7 @@ commit_of() {
   esac
 }
 
+mode=full
 out="$bench/results"
 rounds=3
 cold_warmup=20
@@ -49,8 +53,11 @@ log_runs=20
 load_seconds=60
 loop_warmup=3
 loop_runs=30
-if [ "${1:-}" = "--smoke" ]; then
-  shift
+if [ "${1:-}" = "--smoke" ] || [ "${BENCH_MODE:-}" = smoke ]; then
+  if [ "${1:-}" = "--smoke" ]; then
+    shift
+  fi
+  mode=smoke
   out="$bench/smoke"
   rounds=2
   cold_warmup=5
@@ -91,14 +98,33 @@ start_measurement() {
   echo "$1,$2,$3,$4,$(date -u '+%Y-%m-%dT%H:%M:%SZ'),$load" >> "$out/conditions.csv"
 }
 
-# start_file <name> <header> replaces an old result and its conditions
+# start_file <name> <header> replaces an old result
 start_file() {
   echo "$2" > "$out/$1.csv"
-  if [ ! -f "$out/conditions.csv" ]; then
-    echo "experiment,round,version,clients,started,host_load" > "$out/conditions.csv"
+}
+
+# start_shared <file> <header> <experiment> removes the old rows of one experiment
+start_shared() {
+  if [ ! -f "$out/$1" ]; then
+    echo "$2" > "$out/$1"
   fi
-  grep -v "^$1," "$out/conditions.csv" > "$out/conditions.tmp" || true
-  mv "$out/conditions.tmp" "$out/conditions.csv"
+  grep -v "^$3," "$out/$1" > "$out/shared.tmp" || true
+  mv "$out/shared.tmp" "$out/$1"
+}
+
+# log_processes <experiment> <round> <before|after> records what uses the CPU of the Mac
+log_processes() {
+  local now
+  now=$(date -u '+%Y-%m-%dT%H:%M:%SZ')
+  # The first sample of top has no CPU values yet, so only the second one is kept
+  top -l 2 -n 10 -o cpu -stats pid,cpu,command | tail -10 \
+    | awk -v prefix="$1,$2,$3,$now" '{
+        name = $3
+        for (i = 4; i <= NF; i++) name = name " " $i
+        gsub(",", " ", name)
+        print prefix "," $1 "," $2 "," name
+      }' >> "$out/processes.csv" \
+    || echo "Could not record the processes of the Mac"
 }
 
 build() {
@@ -155,33 +181,29 @@ time_runs() {
   docker run --rm --network none "vortex-bench:$version" timer "$@"
 }
 
-coldstart() {
-  start_file coldstart "round,version,run,us,ok"
-  local round version
-  for round in $(seq "$rounds"); do
-    # The control is /bin/echo, which shows how much of the time is the timer itself
-    for version in $(in_order "$round" original before-snapshot after-snapshot current control); do
-      start_measurement coldstart "$round" "$version" 1
-      if [ "$version" = control ]; then
-        time_runs current "$cold_warmup" "$cold_runs" '"output":1' /bin/echo '"output":1' \
-          | sed "s/^/$round,$version,/" >> "$out/coldstart.csv"
-      else
-        time_runs "$version" "$cold_warmup" "$cold_runs" '"output":1' vortex-runtime /scripts/return1.js \
-          | sed "s/^/$round,$version,/" >> "$out/coldstart.csv"
-      fi
-    done
+coldstart_round() {
+  local round=$1
+  local version
+  # The control is /bin/echo, which shows how much of the time is the timer itself
+  for version in $(in_order "$round" original before-snapshot after-snapshot current control); do
+    start_measurement coldstart "$round" "$version" 1
+    if [ "$version" = control ]; then
+      time_runs current "$cold_warmup" "$cold_runs" '"output":1' /bin/echo '"output":1' \
+        | sed "s/^/$round,$version,/" >> "$out/coldstart.csv"
+    else
+      time_runs "$version" "$cold_warmup" "$cold_runs" '"output":1' vortex-runtime /scripts/return1.js \
+        | sed "s/^/$round,$version,/" >> "$out/coldstart.csv"
+    fi
   done
 }
 
-loops() {
-  start_file loops "round,version,run,us,ok"
-  local round version
-  for round in $(seq "$rounds"); do
-    for version in $(in_order "$round" current unrolling-on); do
-      start_measurement loops "$round" "$version" 1
-      time_runs "$version" "$loop_warmup" "$loop_runs" '"output":{"result":' vortex-runtime /scripts/loops.js \
-        | sed "s/^/$round,$version,/" >> "$out/loops.csv"
-    done
+loops_round() {
+  local round=$1
+  local version
+  for version in $(in_order "$round" current unrolling-on); do
+    start_measurement loops "$round" "$version" 1
+    time_runs "$version" "$loop_warmup" "$loop_runs" '"output":{"result":' vortex-runtime /scripts/loops.js \
+      | sed "s/^/$round,$version,/" >> "$out/loops.csv"
   done
 }
 
@@ -204,86 +226,128 @@ count_api_log() {
     | awk -v prefix="$1,$2,$3,$4" '{ print prefix "," $2 "," $1 }' >> "$out/api_log.csv"
 }
 
-# Removes the old counts of one experiment
-start_api_log() {
-  if [ ! -f "$out/api_log.csv" ]; then
-    echo "experiment,round,version,clients,status,count" > "$out/api_log.csv"
-  fi
-  grep -v "^$1," "$out/api_log.csv" > "$out/api_log.tmp" || true
-  mv "$out/api_log.tmp" "$out/api_log.csv"
-}
-
 run_client() {
   docker run --rm --network vortex-bench_default -v "$bench/client.mjs:/client.mjs:ro" \
     "$node_image" node /client.mjs "$@"
 }
 
-parallel() {
-  start_file parallel "round,version,call,status,ok,ms"
-  start_api_log parallel
-  local round version
-  for round in $(seq "$rounds"); do
-    for version in $(in_order "$round" original current); do
-      start_stack "$version"
-      start_measurement parallel "$round" "$version" 10
-      run_client parallel "$parallel_calls" 10 | sed "s/^/$round,$version,/" >> "$out/parallel.csv"
-      count_api_log parallel "$round" "$version" 10
-      stop_stack
-    done
+parallel_round() {
+  local round=$1
+  local version
+  for version in $(in_order "$round" original current); do
+    start_stack "$version"
+    start_measurement parallel "$round" "$version" 10
+    run_client parallel "$parallel_calls" 10 | sed "s/^/$round,$version,/" >> "$out/parallel.csv"
+    count_api_log parallel "$round" "$version" 10
+    stop_stack
   done
 }
 
-logs() {
-  start_file logs "round,version,run,status,printed,returned,delivered"
-  start_api_log logs
-  local round version
-  for round in $(seq "$rounds"); do
-    for version in $(in_order "$round" original current); do
-      start_stack "$version"
-      start_measurement logs "$round" "$version" 1
-      run_client logs "$log_runs" | sed "s/^/$round,$version,/" >> "$out/logs.csv"
-      count_api_log logs "$round" "$version" 1
-      stop_stack
-    done
+logs_round() {
+  local round=$1
+  local version
+  for version in $(in_order "$round" original current); do
+    start_stack "$version"
+    start_measurement logs "$round" "$version" 1
+    run_client logs "$log_runs" | sed "s/^/$round,$version,/" >> "$out/logs.csv"
+    count_api_log logs "$round" "$version" 1
+    stop_stack
   done
 }
 
-load() {
-  start_file load "round,version,clients,seconds,status,ms,count"
-  start_api_log load
-  local round version clients
+load_round() {
+  local round=$1
+  local version clients
   local raw
   raw=$(mktemp -d)
-  for round in $(seq "$rounds"); do
-    for clients in 10 50 100; do
-      for version in $(in_order "$round" original current); do
-        start_stack "$version"
-        start_measurement load "$round" "$version" "$clients"
-        docker rm -f vortex-bench-k6 > /dev/null 2>&1 || true
-        # The raw output stays in the container during the run, because a shared folder is slower
-        docker run --name vortex-bench-k6 --network vortex-bench_default \
-          -v "$bench/load.js:/load.js:ro" -e "CLIENTS=$clients" -e "SECONDS=$load_seconds" \
-          "$k6_image" run --quiet --no-usage-report --out csv=/tmp/raw.csv.gz /load.js > "$out/k6.log" 2>&1 \
-          || { cat "$out/k6.log"; exit 1; }
-        docker cp -q vortex-bench-k6:/tmp/raw.csv.gz "$raw/raw.csv.gz"
-        docker rm vortex-bench-k6 > /dev/null
-        docker run --rm --network none -v "$raw:/raw:ro" -v "$bench/group_load.mjs:/group_load.mjs:ro" \
-          "$node_image" node /group_load.mjs /raw/raw.csv.gz \
-          | sed "s/^/$round,$version,$clients,$load_seconds,/" >> "$out/load.csv"
-        count_api_log load "$round" "$version" "$clients"
-        stop_stack
-      done
+  for clients in 10 50 100; do
+    for version in $(in_order "$round" original current); do
+      start_stack "$version"
+      start_measurement load "$round" "$version" "$clients"
+      docker rm -f vortex-bench-k6 > /dev/null 2>&1 || true
+      # The raw output stays in the container during the run, because a shared folder is slower
+      docker run --name vortex-bench-k6 --network vortex-bench_default \
+        -v "$bench/load.js:/load.js:ro" -e "CLIENTS=$clients" -e "SECONDS=$load_seconds" \
+        "$k6_image" run --quiet --no-usage-report --out csv=/tmp/raw.csv.gz /load.js > "$out/k6.log" 2>&1 \
+        || { cat "$out/k6.log"; exit 1; }
+      docker cp -q vortex-bench-k6:/tmp/raw.csv.gz "$raw/raw.csv.gz"
+      docker rm vortex-bench-k6 > /dev/null
+      docker run --rm --network none -v "$raw:/raw:ro" -v "$bench/group_load.mjs:/group_load.mjs:ro" \
+        "$node_image" node /group_load.mjs /raw/raw.csv.gz \
+        | sed "s/^/$round,$version,$clients,$load_seconds,/" >> "$out/load.csv"
+      count_api_log load "$round" "$version" "$clients"
+      stop_stack
     done
   done
   rm -r "$raw"
 }
 
+start_experiment() {
+  case "$1" in
+    coldstart | loops) start_file "$1" "round,version,run,us,ok" ;;
+    parallel) start_file "$1" "round,version,call,status,ok,ms" ;;
+    logs) start_file "$1" "round,version,run,status,printed,returned,delivered" ;;
+    load) start_file "$1" "round,version,clients,seconds,status,ms,count" ;;
+  esac
+  start_shared conditions.csv "experiment,round,version,clients,started,host_load" "$1"
+  start_shared processes.csv "experiment,round,when,time,pid,cpu,command" "$1"
+  start_shared api_log.csv "experiment,round,version,clients,status,count" "$1"
+  start_shared extra_rounds.csv "experiment,reason" "$1"
+  start_shared failures.csv "experiment,round,time" "$1"
+}
+
+# run_rounds <experiment> <first> <last> returns 1 if a round failed
+run_rounds() {
+  local round
+  for round in $(seq "$2" "$3"); do
+    log_processes "$1" "$round" before
+    # A new process, because bash ignores set -e in a function whose result is tested
+    if ! BENCH_MODE=$mode bash "$0" one-round "$1" "$round"; then
+      echo "FAILED: $1, round $round. Its data so far is kept."
+      echo "$1,$round,$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$out/failures.csv"
+      log_processes "$1" "$round" after
+      return 1
+    fi
+    log_processes "$1" "$round" after
+  done
+}
+
+run_experiment() {
+  start_experiment "$1"
+  if ! run_rounds "$1" 1 "$rounds"; then
+    return
+  fi
+
+  local reasons
+  if ! reasons=$(summary "$1"); then
+    echo "FAILED: $1, comparison of the rounds. Its data is kept."
+    echo "$1,comparison,$(date -u '+%Y-%m-%dT%H:%M:%SZ')" >> "$out/failures.csv"
+    return
+  fi
+  if [ -n "$reasons" ]; then
+    echo "Rounds differ by more than 10%, so $1 gets 2 extra rounds:"
+    echo "$reasons"
+    # Quoted, because the reasons contain commas
+    echo "$reasons" | sed "s/.*/$1,\"&\"/" >> "$out/extra_rounds.csv"
+    run_rounds "$1" $((rounds + 1)) $((rounds + 2)) || true
+  fi
+}
+
 summary() {
   docker run --rm --network none -v "$bench/summary.mjs:/summary.mjs:ro" -v "$out:/results" \
-    "$node_image" node /summary.mjs /results
+    "$node_image" node /summary.mjs /results "$@"
 }
 
 command="${1:-}"
+
+# Used by run_rounds
+if [ "$command" = one-round ]; then
+  export BENCH_VERSION=current
+  trap 'docker rm -f vortex-bench-k6 > /dev/null 2>&1; compose down -v > /dev/null 2>&1' EXIT
+  "$2_round" "$3"
+  exit
+fi
+
 case "$command" in
   all | build | coldstart | parallel | logs | load | loops | summary) ;;
   *) usage ;;
@@ -312,17 +376,19 @@ for version in $all_versions; do
   fi
 done
 
-export BENCH_VERSION=current
-trap 'docker rm -f vortex-bench-k6 > /dev/null 2>&1; compose down -v > /dev/null 2>&1' EXIT
 record_environment
 
 if [ "$command" = all ]; then
-  coldstart
-  parallel
-  logs
-  load
-  loops
+  for experiment in coldstart parallel logs load loops; do
+    run_experiment "$experiment"
+  done
   summary
 else
-  "$command"
+  run_experiment "$command"
+fi
+
+if [ "$(wc -l < "$out/failures.csv")" -gt 1 ]; then
+  echo "Some experiments failed:"
+  cat "$out/failures.csv"
+  exit 1
 fi

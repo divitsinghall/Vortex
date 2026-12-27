@@ -1,12 +1,20 @@
 // Calculates every summary number from the CSV files, prints the tables as Markdown
 // and writes the same numbers to summary.csv.
-// Usage: node summary.mjs <results folder>
+// Usage: node summary.mjs <results folder> [experiment]
+// With an experiment, it only prints which of its numbers differ between rounds.
 import fs from 'node:fs';
 import path from 'node:path';
 
 const folder = process.argv[2];
 const summaryRows = ['experiment,clients,version,round,metric,value'];
 const warnings = [];
+const only = process.argv[3];
+
+function print(text) {
+    if (only === undefined) {
+        console.log(text);
+    }
+}
 
 function readRows(name) {
     const file = path.join(folder, `${name}.csv`);
@@ -160,9 +168,9 @@ function loadMetrics(rows) {
 // Prints one row per version and round, then one for all rounds together.
 // checked lists the metrics that are compared between rounds.
 function report(experiment, title, rows, calculate, checked, clients) {
-    console.log(`\n### ${title}\n`);
+    print(`\n### ${title}\n`);
     if (rows.length === 0) {
-        console.log('No data');
+        print('No data');
         return;
     }
     let headerPrinted = false;
@@ -183,8 +191,8 @@ function report(experiment, title, rows, calculate, checked, clients) {
 
             const names = Object.keys(metrics);
             if (!headerPrinted) {
-                console.log(`| version | round | ${names.join(' | ')} |`);
-                console.log(`|---|---|${'---:|'.repeat(names.length)}`);
+                print(`| version | round | ${names.join(' | ')} |`);
+                print(`|---|---|${'---:|'.repeat(names.length)}`);
                 headerPrinted = true;
             }
             const cells = [];
@@ -193,7 +201,7 @@ function report(experiment, title, rows, calculate, checked, clients) {
                 cells.push(text);
                 summaryRows.push([experiment, clients, version, round, name, text].join(','));
             }
-            console.log(`| ${version} | ${round} | ${cells.join(' | ')} |`);
+            print(`| ${version} | ${round} | ${cells.join(' | ')} |`);
         }
 
         for (const name of checked) {
@@ -202,7 +210,10 @@ function report(experiment, title, rows, calculate, checked, clients) {
             const highest = Math.max(...values);
             if (highest > lowest * 1.1) {
                 const texts = values.map((value) => format(name, value));
-                warnings.push(`${title}, ${version}: ${name} is ${texts.join(', ')} in the rounds`);
+                warnings.push({
+                    experiment,
+                    text: `${title}, ${version}: ${name} is ${texts.join(', ')} in the rounds`,
+                });
             }
         }
     }
@@ -211,7 +222,7 @@ function report(experiment, title, rows, calculate, checked, clients) {
 // Compares the statuses that the clients saw with the request log of the API
 function checkApiLog(experiment, rows, countOf) {
     if (rows.length === 0) {
-        console.log(`- ${experiment}: no data`);
+        print(`- ${experiment}: no data`);
         return;
     }
     const seen = new Map();
@@ -235,10 +246,10 @@ function checkApiLog(experiment, rows, countOf) {
     for (const key of new Set([...seen.keys(), ...logged.keys()])) {
         if (seen.get(key) !== logged.get(key)) {
             differences++;
-            console.log(`- ${experiment}, ${key}: client ${seen.get(key)}, API log ${logged.get(key)}`);
+            print(`- ${experiment}, ${key}: client ${seen.get(key)}, API log ${logged.get(key)}`);
         }
     }
-    console.log(`- ${experiment}: ${seen.size} counts compared, ${differences} different`);
+    print(`- ${experiment}: ${seen.size} counts compared, ${differences} different`);
 }
 
 const coldstart = readRows('coldstart');
@@ -257,17 +268,22 @@ for (const clients of ['10', '50', '100']) {
 }
 report('loops', 'E. Loop unrolling (current has it off)', loops, timerMetrics, ['p50 ms', 'p95 ms'], 1);
 
-console.log('\n### Client counts compared with the API log\n');
+print('\n### Client counts compared with the API log\n');
 checkApiLog('parallel', parallel, () => 1);
 checkApiLog('logs', logs, () => 1);
 checkApiLog('load', load, (row) => Number(row.count));
 
-console.log('\n### Rounds that differ by more than 10%\n');
+print('\n### Rounds that differ by more than 10%\n');
 if (warnings.length === 0) {
-    console.log('- none');
+    print('- none');
 }
 for (const warning of warnings) {
-    console.log(`- ${warning}`);
+    print(`- ${warning.text}`);
+    if (warning.experiment === only) {
+        console.log(warning.text);
+    }
 }
 
-fs.writeFileSync(path.join(folder, 'summary.csv'), summaryRows.join('\n') + '\n');
+if (only === undefined) {
+    fs.writeFileSync(path.join(folder, 'summary.csv'), summaryRows.join('\n') + '\n');
+}
