@@ -33,7 +33,7 @@ interface VortexState {
     appendLog: (log: LogEntry) => void;
 }
 
-const DEFAULT_CODE = `// Welcome to Vortex! 🌀
+const DEFAULT_CODE = `// Welcome to Vortex!
 // Write your JavaScript function below.
 // Use console.log() for logging and 'return' to output a value.
 

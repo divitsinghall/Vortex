@@ -76,7 +76,7 @@ func runFunction(cmd *cobra.Command, args []string) {
 	printLogs(execResp.Logs)
 
 	resultHeader := color.New(color.FgGreen, color.Bold)
-	resultHeader.Println("📦 Return Value:")
+	resultHeader.Println("Return Value:")
 	fmt.Println()
 
 	if execResp.Output != nil {
@@ -92,7 +92,7 @@ func runFunction(cmd *cobra.Command, args []string) {
 	fmt.Println()
 
 	timeColor := color.New(color.Faint)
-	timeColor.Printf("⏱  Executed in %dms\n", execResp.ExecutionTimeMs)
+	timeColor.Printf("Executed in %dms\n", execResp.ExecutionTimeMs)
 }
 
 func printLogs(logs []LogEntry) {
@@ -101,7 +101,7 @@ func printLogs(logs []LogEntry) {
 	}
 
 	logHeader := color.New(color.FgYellow, color.Bold)
-	logHeader.Println("📋 Console Output:")
+	logHeader.Println("Console Output:")
 	fmt.Println()
 
 	for _, log := range logs {
