@@ -1,0 +1,12 @@
+diff --git a/vortex-runtime/src/main.rs b/vortex-runtime/src/main.rs
+index 9c1bc94..bdfdd26 100644
+--- a/vortex-runtime/src/main.rs
++++ b/vortex-runtime/src/main.rs
+@@ -161,7 +161,6 @@ fn parse_args() -> Result<CliArgs> {
+ #[tokio::main(flavor = "current_thread")]
+ async fn main() {
+     // This optimization removes the check that lets V8 stop some endless loops
+-    V8::set_flags_from_string("--no-turboshaft-loop-unrolling");
+ 
+     if let Err(e) = run().await {
+         eprintln!("Error: {e}");

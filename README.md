@@ -284,6 +284,27 @@ The snapshot contains only the JavaScript setup code. The runtime connects to Re
 
 ---
 
+## 📊 Benchmarks
+
+Measured on one laptop (Apple M5 Pro) with Docker, not with production traffic. "Original" is the code before the reliability fixes.
+
+| | Original | Current |
+|---|---:|---:|
+| Cold start, p50 | 3.69 ms | 1.70 ms |
+| Failed calls, 10 at a time to one function | 39.88% | 0.00% |
+| Live log lines delivered | 10.07% | 100.00% |
+| Successful calls per second, 10 clients | 821.43 | 1,212.08 |
+| Successful calls per second, 100 clients | 757.02 | 1,137.55 |
+| Calls rejected with 503, 100 clients | 52.88% | 42.65% |
+
+- **Cold start** is the runtime process from start to exit for `return 1`, not a full API call. Loading the V8 snapshot lowers it by 44%, measured on the commits just before and after that change.
+- **Load** uses the function `return 1`, with one function per client. The API has 10 slots and answers 503 when they are all in use. A client waits 100 ms after each 503.
+- **A cost:** V8 loop unrolling is turned off, because it can stop the heap limit from ending an endless loop. A script made of small loops takes 26% longer, which is close to the worst case.
+
+The method, all results, the limits and the raw data are in [bench](bench/README.md).
+
+---
+
 ## 📁 Project Structure
 
 ```
@@ -318,6 +339,7 @@ Vortex/
 │       ├── app/             # App Router pages
 │       └── components/      # React components
 │
+├── bench/                   # Benchmark scripts and results
 ├── Dockerfile.backend       # Multi-stage Rust + Go build
 ├── docker-compose.yml       # Full stack orchestration
 └── README.md
