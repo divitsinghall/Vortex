@@ -92,14 +92,14 @@ let runtime = JsRuntime::new(RuntimeOptions {
 
 Startup time: TODO: measure
 
-### 🔒 Secure Sandboxing
+### 🔒 Sandboxing
 
 Each function executes in an isolated V8 context via `deno_core`. Memory is completely separated between invocations:
 
 - No shared state between functions
 - No filesystem access (unless explicitly granted)
 - No network access (controlled via ops)
-- Configurable CPU time limits
+- Fixed time limit of 5 seconds per call, including time spent waiting
 
 The runtime also limits what one call can use:
 
@@ -213,7 +213,7 @@ $ vortex init
 // index.js
 console.log("🚀 Function starting...");
 
-// Async operations work seamlessly
+// Top-level await works
 await new Promise(resolve => setTimeout(resolve, 100));
 
 // Perform computation

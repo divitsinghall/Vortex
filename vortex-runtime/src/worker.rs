@@ -1,7 +1,7 @@
 //! VortexWorker - The core runtime wrapper for executing JavaScript.
 //!
 //! This module provides the main abstraction for running JavaScript code
-//! in a secure, sandboxed V8 isolate. It handles:
+//! in a V8 isolate. It handles:
 //! - V8 isolate initialization via deno_core
 //! - Custom op registration for console capture and timing
 //! - Event loop execution for async/await support
@@ -98,7 +98,7 @@ async fn publish_logs(
     }
 }
 
-/// VortexWorker - A secure JavaScript runtime built on deno_core.
+/// VortexWorker - A JavaScript runtime built on deno_core.
 ///
 /// # Architecture
 ///

@@ -3,7 +3,7 @@
 //! This script runs at compile time and creates a V8 snapshot containing
 //! the pre-initialized JavaScript environment (console polyfills, timers, etc.)
 //!
-//! The snapshot is embedded into the final binary, enabling sub-millisecond cold starts.
+//! The snapshot is embedded into the final binary, so the setup code does not run again at startup.
 
 use std::env;
 use std::path::PathBuf;

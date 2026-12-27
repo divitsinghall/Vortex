@@ -33,7 +33,7 @@ interface ApiError {
  * 3. POST /api/execute/{function_id} - Execute and get results
  * 
  * This abstraction makes the two API calls feel like a single "Run" action
- * to the user, providing seamless execution experience with real-time feedback.
+ * to the user, with real-time feedback.
  */
 export function useRunFunction() {
     const {

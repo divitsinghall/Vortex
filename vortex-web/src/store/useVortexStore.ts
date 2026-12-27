@@ -54,7 +54,7 @@ const DEFAULT_CODE = `// Welcome to Vortex! 🌀
 console.log("Hello, Vortex!");
 
 const result = {
-  message: "Hello from the edge!",
+  message: "Hello from Vortex!",
   timestamp: new Date().toISOString(),
   computation: 21 * 2
 };
