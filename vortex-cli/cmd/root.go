@@ -28,7 +28,7 @@ var rootCmd = &cobra.Command{
 	Short: "Vortex CLI - Deploy and run serverless JavaScript functions",
 	Long: `Vortex CLI is a command-line tool for the Vortex FaaS platform.
 
-Deploy JavaScript functions to the cloud and execute them instantly.
+Deploy JavaScript functions to a Vortex server and run them.
 
 Examples:
   vortex init                    # Create a sample function
@@ -89,7 +89,6 @@ func printBanner() {
  \ \   / /__  _ __| |_ _____  __
   \ \ / / _ \| '__| __/ _ \ \/ /
    \ V / (_) | |  | ||  __/>  < 
-    \_/ \___/|_|   \__\___/_/\_\
-`)
+    \_/ \___/|_|   \__\___/_/\_\`)
 	fmt.Println()
 }

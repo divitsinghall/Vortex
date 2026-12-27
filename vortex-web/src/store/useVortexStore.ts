@@ -7,6 +7,7 @@ import { create } from 'zustand';
  */
 export interface LogEntry {
     timestamp: string;
+    level: string;
     message: string;
 }
 
@@ -39,7 +40,7 @@ interface VortexState {
     setDeploying: () => void;
     setRunning: () => void;
     setSuccess: (result: { logs: LogEntry[]; output: unknown; executionTime: number }) => void;
-    setError: (error: string) => void;
+    setError: (error: string, logs?: LogEntry[]) => void;
     reset: () => void;
 
     // Real-time log streaming
@@ -53,7 +54,7 @@ const DEFAULT_CODE = `// Welcome to Vortex! 🌀
 console.log("Hello, Vortex!");
 
 const result = {
-  message: "Hello from the edge!",
+  message: "Hello from Vortex!",
   timestamp: new Date().toISOString(),
   computation: 21 * 2
 };
@@ -92,20 +93,21 @@ export const useVortexStore = create<VortexState>((set) => ({
 
     setRunning: () => set({ status: 'running' }),
 
-    setSuccess: ({ logs, output, executionTime }) => set((state) => ({
+    setSuccess: ({ logs, output, executionTime }) => set({
         status: 'success',
-        // If empty logs array is passed, preserve the streamed logs
-        // Otherwise use the provided logs (for backwards compatibility)
-        logs: logs.length > 0 ? logs : state.logs,
+        logs,
         output,
         executionTime,
         error: null,
-    })),
-
-    setError: (error) => set({
-        status: 'error',
-        error,
     }),
+
+    setError: (error, logs) => {
+        set({ status: 'error', error });
+        // A timeout or network error has no logs, so the streamed ones are kept
+        if (logs !== undefined) {
+            set({ logs });
+        }
+    },
 
     reset: () => set({
         logs: [],
@@ -119,7 +121,11 @@ export const useVortexStore = create<VortexState>((set) => ({
     // Real-time streaming actions
     setFunctionId: (id) => set({ functionId: id }),
 
-    appendLog: (log) => set((state) => ({
-        logs: [...state.logs, log],
-    })),
+    appendLog: (log) => set((state) => {
+        // After the run, the response already has every line
+        if (state.status !== 'running') {
+            return state;
+        }
+        return { logs: [...state.logs, log] };
+    }),
 }));

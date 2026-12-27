@@ -15,8 +15,8 @@ const jetbrainsMono = JetBrains_Mono({
 
 export const metadata: Metadata = {
   title: "Vortex | Serverless JavaScript Runtime",
-  description: "A high-performance serverless platform for running JavaScript functions at the edge",
-  keywords: ["serverless", "javascript", "runtime", "functions", "edge computing"],
+  description: "Write, deploy and run JavaScript functions",
+  keywords: ["serverless", "javascript", "runtime", "functions"],
 };
 
 export default function RootLayout({

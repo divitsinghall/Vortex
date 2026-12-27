@@ -1,3 +1,6 @@
+# Secrets
+**/.env*
+
 # Git
 .git
 .gitignore
@@ -29,6 +32,3 @@ vortex-api/minio_data
 
 # Docker
 docker-compose.override.yml
-
-# Artifacts
-/Users/divitsinghal/.gemini

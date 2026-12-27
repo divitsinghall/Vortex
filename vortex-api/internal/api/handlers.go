@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -11,28 +12,50 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/vortex/vortex-api/internal/runner"
-	"github.com/vortex/vortex-api/internal/store"
 )
+
+// FunctionStore saves and loads function code.
+type FunctionStore interface {
+	SaveFunction(ctx context.Context, functionID, code string) error
+	GetFunction(ctx context.Context, functionID string) (string, error)
+	FunctionExists(ctx context.Context, functionID string) (bool, error)
+}
+
+// FunctionRunner runs function code.
+type FunctionRunner interface {
+	Execute(ctx context.Context, functionID, code string) (*runner.ExecutionResult, error)
+	CurrentWorkers() int
+	MaxWorkers() int
+}
 
 // Handler holds dependencies for the API handlers.
 type Handler struct {
-	Store  *store.BlobStore
-	Runner *runner.ProcessRunner
+	Store  FunctionStore
+	Runner FunctionRunner
 }
 
 // NewHandler creates a new Handler with the given dependencies.
-func NewHandler(s *store.BlobStore, r *runner.ProcessRunner) *Handler {
+func NewHandler(s FunctionStore, r FunctionRunner) *Handler {
 	return &Handler{
 		Store:  s,
 		Runner: r,
 	}
 }
 
-// RegisterRoutes sets up the API routes on the given router.
+// maxDeployBytes is the largest request body that /deploy accepts.
+const maxDeployBytes = 1 << 20
+
+// IsFunctionID reports whether id has the form that /deploy returns.
+func IsFunctionID(id string) bool {
+	// Parse also accepts other spellings of a UUID, such as one in braces
+	parsed, err := uuid.Parse(id)
+	return err == nil && parsed.String() == id
+}
+
+// RegisterRoutes sets up the routes that need the API token.
 func (h *Handler) RegisterRoutes(r chi.Router) {
 	r.Post("/deploy", h.HandleDeploy)
 	r.Post("/execute/{functionID}", h.HandleExecute)
-	r.Get("/health", h.HandleHealth)
 }
 
 // DeployRequest is the request body for POST /deploy.
@@ -53,7 +76,13 @@ func (h *Handler) HandleDeploy(w http.ResponseWriter, r *http.Request) {
 
 	// Parse request body
 	var req DeployRequest
+	r.Body = http.MaxBytesReader(w, r.Body, maxDeployBytes)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			WriteError(w, http.StatusRequestEntityTooLarge, "Request body is larger than 1 MB", err)
+			return
+		}
 		WriteError(w, http.StatusBadRequest, "Invalid JSON body", err)
 		return
 	}
@@ -96,8 +125,8 @@ func (h *Handler) HandleExecute(w http.ResponseWriter, r *http.Request) {
 
 	// Extract function ID from URL
 	functionID := chi.URLParam(r, "functionID")
-	if functionID == "" {
-		WriteError(w, http.StatusBadRequest, "Missing function_id", nil)
+	if !IsFunctionID(functionID) {
+		WriteError(w, http.StatusBadRequest, "Invalid function ID", nil)
 		return
 	}
 
@@ -131,7 +160,24 @@ func (h *Handler) HandleExecute(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusGatewayTimeout, "Function execution timed out", err)
 			return
 		}
+		if errors.Is(err, runner.ErrOutputTooLarge) {
+			WriteError(w, http.StatusUnprocessableEntity, "Function output is too large", err)
+			return
+		}
 		WriteError(w, http.StatusInternalServerError, "Execution failed", err)
+		return
+	}
+
+	if result.Error != "" {
+		WriteJSON(w, http.StatusUnprocessableEntity, ScriptErrorResponse{
+			ErrorResponse: ErrorResponse{
+				Error:   http.StatusText(http.StatusUnprocessableEntity),
+				Message: result.Error,
+			},
+			Logs:            result.Logs,
+			ExecutionTimeMs: result.ExecutionTimeMs,
+		})
+		log.Printf("Function %s failed with a script error", functionID)
 		return
 	}
 

@@ -9,11 +9,13 @@ package main
 
 import (
 	"context"
+	"io"
 	"log"
 	"net/http"
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -36,8 +38,11 @@ func main() {
 	redisURL := "redis://" + redisAddr
 
 	cfg := Config{
-		ServerAddr: ":8080",
-		RedisAddr:  redisAddr,
+		// Local only, because the token is optional
+		ServerAddr:     getEnv("VORTEX_LISTEN_ADDR", "127.0.0.1:8080"),
+		RedisAddr:      redisAddr,
+		APIToken:       os.Getenv("VORTEX_API_TOKEN"),
+		AllowedOrigins: splitList(getEnv("VORTEX_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")),
 		MinIO: store.BlobStoreConfig{
 			Endpoint:        getEnv("MINIO_ENDPOINT", "localhost:9000"),
 			AccessKeyID:     getEnv("MINIO_ACCESS_KEY", "minioadmin"),
@@ -89,22 +94,15 @@ func main() {
 	}
 
 	// Initialize WebSocket handler for real-time log streaming
-	wsHandler := ws.NewHandler(redisClient)
+	requireTicket := cfg.APIToken != ""
+	wsHandler := ws.NewHandler(redisClient, cfg.AllowedOrigins, requireTicket)
+	if requireTicket {
+		log.Println("API token: required")
+	} else {
+		log.Println("API token: not set, so requests are not checked")
+	}
 
-	// Set up router with middleware
-	r := chi.NewRouter()
-
-	// Chi middleware stack
-	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
-	r.Use(middleware.Logger)    // Logs all requests
-	r.Use(middleware.Recoverer) // Recovers from panics
-	r.Use(middleware.Timeout(30 * time.Second))
-
-	// Register API routes
-	handler.RegisterRoutes(r)
-	// Register WebSocket routes
-	wsHandler.RegisterRoutes(r)
+	r := newRouter(handler, wsHandler, cfg.APIToken, 30*time.Second)
 
 	// Create HTTP server
 	server := &http.Server{
@@ -122,6 +120,7 @@ func main() {
 		log.Println("  POST /deploy          - Deploy a new function")
 		log.Println("  POST /execute/{id}    - Execute a function")
 		log.Println("  GET  /health          - Health check")
+		log.Println("  POST /ws-ticket/{id}  - Get a ticket for the log stream")
 		log.Println("  GET  /ws/{id}         - WebSocket log stream")
 
 		if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -145,12 +144,57 @@ func main() {
 	log.Println("Server stopped")
 }
 
+// newRouter connects the routes and middleware.
+func newRouter(handler *api.Handler, wsHandler *ws.Handler, apiToken string, restTimeout time.Duration) http.Handler {
+	r := chi.NewRouter()
+
+	r.Use(middleware.RequestID)
+	r.Use(middleware.RealIP)
+	r.Use(requestLogger(os.Stdout)) // Logs all requests
+	r.Use(middleware.Recoverer)     // Recovers from panics
+
+	// Only the REST routes, because a log stream stays open for as long as the client wants
+	r.Group(func(r chi.Router) {
+		r.Use(middleware.Timeout(restTimeout))
+		// No token, because the container health check calls it
+		r.Get("/health", handler.HandleHealth)
+
+		r.Group(func(r chi.Router) {
+			r.Use(api.RequireToken(apiToken))
+			handler.RegisterRoutes(r)
+			wsHandler.RegisterTicketRoute(r)
+		})
+	})
+	wsHandler.RegisterRoutes(r)
+	return r
+}
+
+// requestLogger logs each request without its query, because the query can hold a ticket.
+func requestLogger(out io.Writer) func(http.Handler) http.Handler {
+	return middleware.RequestLogger(pathFormatter{
+		&middleware.DefaultLogFormatter{Logger: log.New(out, "", log.LstdFlags)},
+	})
+}
+
+type pathFormatter struct {
+	middleware.LogFormatter
+}
+
+func (f pathFormatter) NewLogEntry(r *http.Request) middleware.LogEntry {
+	// WithContext makes a copy, so the real request keeps its query
+	logged := r.WithContext(r.Context())
+	logged.RequestURI = r.URL.EscapedPath()
+	return f.LogFormatter.NewLogEntry(logged)
+}
+
 // Config holds all configuration for the server.
 type Config struct {
-	ServerAddr string
-	RedisAddr  string // Redis address for pub/sub log streaming
-	MinIO      store.BlobStoreConfig
-	Runner     runner.ProcessRunnerConfig
+	ServerAddr     string
+	RedisAddr      string   // Redis address for pub/sub log streaming
+	APIToken       string   // empty when the API needs no token
+	AllowedOrigins []string // websites that may open a log stream
+	MinIO          store.BlobStoreConfig
+	Runner         runner.ProcessRunnerConfig
 }
 
 // getEnv returns an environment variable or a default value.
@@ -159,6 +203,15 @@ func getEnv(key, defaultValue string) string {
 		return value
 	}
 	return defaultValue
+}
+
+// splitList splits a comma-separated value and ignores spaces around the items.
+func splitList(value string) []string {
+	var items []string
+	for _, item := range strings.Split(value, ",") {
+		items = append(items, strings.TrimSpace(item))
+	}
+	return items
 }
 
 // getRuntimePath finds the vortex-runtime binary.

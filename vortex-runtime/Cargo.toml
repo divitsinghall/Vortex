@@ -2,7 +2,7 @@
 name = "vortex-runtime"
 version = "0.1.0"
 edition = "2021"
-description = "A secure V8 JavaScript runtime for the Vortex FaaS platform"
+description = "A V8 JavaScript runtime for the Vortex FaaS platform"
 license = "MIT"
 
 [dependencies]

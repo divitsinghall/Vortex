@@ -1,60 +1,21 @@
-# ==============================================================================
-# VORTEX FULL STACK DOCKER COMPOSE
-# ==============================================================================
-#
-# This file orchestrates the complete Vortex FaaS platform:
-#   - backend: Go API + Rust V8 Runtime (unified image)
-#   - frontend: Next.js dashboard
-#   - minio: S3-compatible object storage for function code
-#   - redis: Pub/Sub for real-time log streaming
-#
-# USAGE:
-#   docker-compose up --build         # Build and start all services
-#   docker-compose up -d              # Start in detached mode
-#   docker-compose logs -f backend    # Follow backend logs
-#   docker-compose down               # Stop all services
-#
-# ARCHITECTURE:
-#   ┌──────────────┐     ┌──────────────┐
-#   │   Frontend   │────▶│   Backend    │
-#   │  (Next.js)   │     │  (Go + Rust) │
-#   │  :3000       │     │  :8080       │
-#   └──────────────┘     └──────┬───────┘
-#                               │
-#         ┌─────────────────────┼─────────────────────┐
-#         │                     │                     │
-#         ▼                     ▼                     ▼
-#   ┌──────────┐          ┌──────────┐          ┌──────────┐
-#   │  MinIO   │          │  Redis   │          │ Runtime  │
-#   │  :9000   │          │  :6379   │          │ (os/exec)│
-#   └──────────┘          └──────────┘          └──────────┘
-#
-# ==============================================================================
-
 services:
-  # ============================================================================
-  # BACKEND SERVICE
-  # ============================================================================
-  # Unified image containing both Go API and Rust V8 runtime
-  # The Go API spawns the Rust runtime via os/exec for function execution
-
   backend:
     build:
       context: .
       dockerfile: Dockerfile.backend
     container_name: vortex-backend
     ports:
-      - "8080:8080"
+      # Local only, because the token is optional
+      - "127.0.0.1:8080:8080"
     environment:
-      # Redis configuration for real-time log streaming
       REDIS_ADDR: redis:6379
-      # MinIO configuration for function storage
       MINIO_ENDPOINT: minio:9000
       MINIO_ACCESS_KEY: minioadmin
       MINIO_SECRET_KEY: minioadmin
       MINIO_BUCKET: vortex-functions
-      # Runtime path (set in Dockerfile, but explicit here for clarity)
       VORTEX_RUNTIME_PATH: /usr/local/bin/vortex-runtime
+      # Optional. Set it in the shell or in a .env file next to this one.
+      VORTEX_API_TOKEN: ${VORTEX_API_TOKEN:-}
     depends_on:
       minio:
         condition: service_healthy
@@ -72,23 +33,22 @@ services:
     networks:
       - vortex-network
 
-  # ============================================================================
-  # FRONTEND SERVICE
-  # ============================================================================
-  # Next.js dashboard for deploying and monitoring functions
-
   frontend:
     build:
       context: ./vortex-web
       dockerfile: Dockerfile
+      args:
+        # Used by the browser, outside the compose network
+        NEXT_PUBLIC_WS_URL: ws://localhost:8080
     container_name: vortex-frontend
     ports:
-      - "3000:3000"
+      # Local only, because the dashboard has no login
+      - "127.0.0.1:3000:3000"
     environment:
-      # API URL for server-side requests (container-to-container)
-      NEXT_PUBLIC_API_URL: http://backend:8080
-      # For client-side requests, this would be http://localhost:8080
       NODE_ENV: production
+      # Used by the Next.js server, inside the compose network
+      VORTEX_API_URL: http://backend:8080
+      VORTEX_API_TOKEN: ${VORTEX_API_TOKEN:-}
     depends_on:
       backend:
         condition: service_healthy
@@ -96,17 +56,14 @@ services:
     networks:
       - vortex-network
 
-  # ============================================================================
-  # MINIO SERVICE
-  # ============================================================================
-  # S3-compatible object storage for function code
-
   minio:
-    image: minio/minio:latest
+    # Community fork, because the official MinIO images were withdrawn
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     container_name: vortex-minio
+    # Local only, because the credentials below are the public defaults
     ports:
-      - "9000:9000" # S3 API
-      - "9001:9001" # Web Console
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     environment:
       MINIO_ROOT_USER: minioadmin
       MINIO_ROOT_PASSWORD: minioadmin
@@ -123,40 +80,27 @@ services:
     networks:
       - vortex-network
 
-  # ============================================================================
-  # BUCKET CREATION SERVICE
-  # ============================================================================
-  # One-time init container that creates the vortex-functions bucket
-
   createbucket:
-    image: minio/mc:latest
+    image: pgsty/mc:RELEASE.2026-08-04T00-00-00Z@sha256:b57234d21057175b6c3358509733128e35da330094aaacf37bf33348b11d1f92
     container_name: vortex-createbucket
     depends_on:
       minio:
         condition: service_healthy
+    # Joined with && so a failure stops the backend from starting without a bucket
     entrypoint: >
       /bin/sh -c "
-        echo 'Waiting for MinIO to be ready...';
-        sleep 2;
-        mc alias set vortex http://minio:9000 minioadmin minioadmin;
-        mc mb vortex/vortex-functions --ignore-existing;
-        mc anonymous set download vortex/vortex-functions;
-        echo 'Bucket vortex-functions created successfully!';
-        exit 0;
+        mc alias set vortex http://minio:9000 minioadmin minioadmin &&
+        mc mb vortex/vortex-functions --ignore-existing
       "
     networks:
       - vortex-network
 
-  # ============================================================================
-  # REDIS SERVICE
-  # ============================================================================
-  # Pub/Sub for real-time log streaming via WebSocket
-
   redis:
-    image: redis:alpine
+    image: redis:8.4.0-alpine
     container_name: vortex-redis
+    # Local only, because Redis has no password
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"
     command: redis-server --appendonly yes
     volumes:
       - redis_data:/data
@@ -169,19 +113,11 @@ services:
     networks:
       - vortex-network
 
-# ==============================================================================
-# VOLUMES
-# ==============================================================================
-
 volumes:
   minio_data:
     driver: local
   redis_data:
     driver: local
-
-# ==============================================================================
-# NETWORKS
-# ==============================================================================
 
 networks:
   vortex-network:

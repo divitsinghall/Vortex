@@ -3,12 +3,14 @@
 //! This script runs at compile time and creates a V8 snapshot containing
 //! the pre-initialized JavaScript environment (console polyfills, timers, etc.)
 //!
-//! The snapshot is embedded into the final binary, enabling sub-millisecond cold starts.
+//! The snapshot is embedded into the final binary, so the setup code does not run again at startup.
 
 use std::env;
 use std::path::PathBuf;
 
 // Import the actual ops module to ensure Single Source of Truth
+// The build script does not use every function in ops.rs
+#[allow(dead_code)]
 #[path = "src/ops.rs"]
 mod ops;
 
@@ -52,5 +54,5 @@ fn main() {
     println!("cargo:rerun-if-changed=src/bootstrap.js");
     println!("cargo:rerun-if-changed=src/ops.rs");
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:warning=V8 Snapshot written to {:?}", snapshot_path);
+    println!("cargo:warning=V8 Snapshot written to {snapshot_path:?}");
 }

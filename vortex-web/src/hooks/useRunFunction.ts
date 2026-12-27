@@ -21,6 +21,7 @@ interface ExecuteResponse {
 interface ApiError {
     error: string;
     message: string;
+    logs?: LogEntry[]; // only when the function itself failed
 }
 
 /**
@@ -32,7 +33,7 @@ interface ApiError {
  * 3. POST /api/execute/{function_id} - Execute and get results
  * 
  * This abstraction makes the two API calls feel like a single "Run" action
- * to the user, providing seamless execution experience with real-time feedback.
+ * to the user, with real-time feedback.
  */
 export function useRunFunction() {
     const {
@@ -47,7 +48,7 @@ export function useRunFunction() {
     } = useVortexStore();
 
     // Real-time log streaming via WebSocket
-    // This hook connects to ws://localhost:8080/ws/{functionId} when status is 'running'
+    // This hook connects to /ws/{functionId} when status is 'running'
     useLogStream(functionId);
 
     const isRunning = status === 'deploying' || status === 'running';
@@ -79,17 +80,16 @@ export function useRunFunction() {
             // While this is running, logs are streamed in real-time via WebSocket
             // The Rust runtime publishes to Redis, Go forwards to WebSocket
             const executeResponse = await axios.post<ExecuteResponse>(
-                `/api/execute/${function_id}`
+                `/api/execute/${function_id}`,
+                {}, // the server route accepts only JSON requests
             );
 
-            const { output, execution_time_ms } = executeResponse.data;
+            const { output, logs, execution_time_ms } = executeResponse.data;
 
             // Step 3: Update store with results
-            // Note: We preserve the real-time streamed logs instead of replacing
-            // with the final batch. The streamed logs should be identical,
-            // but we keep what we already have for better UX.
+            // The stream can miss lines that were logged before it connected
             setSuccess({
-                logs: [], // Keep existing streamed logs, don't overwrite
+                logs,
                 output,
                 executionTime: execution_time_ms,
             });
@@ -112,7 +112,7 @@ export function useRunFunction() {
                 errorMessage = axiosError.message;
             }
 
-            setError(errorMessage);
+            setError(errorMessage, axiosError.response?.data?.logs);
         }
     }, [code, isRunning, startExecution, setRunning, setFunctionId, setSuccess, setError]);
 

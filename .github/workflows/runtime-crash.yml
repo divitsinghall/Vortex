@@ -1,0 +1,79 @@
+name: Runtime crash check
+
+on:
+  pull_request:
+    paths:
+      - "vortex-runtime/**"
+      - ".github/workflows/runtime-crash.yml"
+  push:
+    branches: [main]
+    paths:
+      - "vortex-runtime/**"
+      - ".github/workflows/runtime-crash.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  repeat-tests:
+    name: Runtime tests, 20 runs (x86)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: vortex-runtime
+    steps:
+      - uses: actions/checkout@v7
+
+      # The crash only happens on x86 CPUs that have memory protection keys
+      - name: Show CPU and pku flag
+        run: |
+          uname -m
+          grep -m1 "model name" /proc/cpuinfo || true
+          if grep -q -w pku /proc/cpuinfo; then
+            echo "pku flag: yes"
+            echo "HAS_PKU=yes" >> "$GITHUB_ENV"
+          else
+            echo "pku flag: no"
+            echo "HAS_PKU=no" >> "$GITHUB_ENV"
+          fi
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.88.0 --profile minimal
+          rustup default 1.88.0
+
+      - uses: actions/cache@v6
+        with:
+          path: |
+            ~/.cargo/registry
+            vortex-runtime/target
+          key: rust-crash-1.88.0-${{ runner.os }}-${{ hashFiles('vortex-runtime/Cargo.lock') }}
+
+      - name: Build tests
+        run: cargo test --locked --no-run
+
+      - name: Run tests 20 times
+        run: |
+          passed=0
+          for i in $(seq 20); do
+            if cargo test --locked > output.txt 2>&1; then
+              passed=$((passed + 1))
+              echo "run $i: pass"
+            else
+              echo "run $i: FAIL"
+              tail -n 15 output.txt
+            fi
+          done
+
+          if [ "$HAS_PKU" = "yes" ]; then
+            meaning="This CPU has the pku flag, so this run tests the crash fix."
+          else
+            meaning="This CPU has no pku flag, so this run does NOT prove the crash fix."
+          fi
+          echo "::notice title=$passed of 20 runs passed::$meaning"
+          echo "$passed of 20 runs passed. $meaning" >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$passed" -ne 20 ]; then
+            exit 1
+          fi

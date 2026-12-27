@@ -1,7 +1,6 @@
 package cmd
 
 import (
-	"bytes"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -17,6 +16,12 @@ type ExecuteResponse struct {
 	Output          interface{} `json:"output"`
 	Logs            []LogEntry  `json:"logs"`
 	ExecutionTimeMs uint64      `json:"execution_time_ms"`
+}
+
+// ExecuteError matches the API's response when a function fails
+type ExecuteError struct {
+	Message string     `json:"message"`
+	Logs    []LogEntry `json:"logs"`
 }
 
 // LogEntry represents a single log message from the function
@@ -51,12 +56,7 @@ func runFunction(cmd *cobra.Command, args []string) {
 	fmt.Println()
 
 	// Send execute request
-	client := &http.Client{Timeout: 60 * time.Second}
-	resp, err := client.Post(
-		apiURL+"/execute/"+functionID,
-		"application/json",
-		bytes.NewReader([]byte("{}")),
-	)
+	resp, err := postJSON("/execute/"+functionID, []byte("{}"), 60*time.Second)
 	checkError(err, "Failed to connect to API")
 	defer resp.Body.Close()
 
@@ -66,11 +66,10 @@ func runFunction(cmd *cobra.Command, args []string) {
 
 	// Handle errors
 	if resp.StatusCode != http.StatusOK {
-		var errResp map[string]interface{}
-		if json.Unmarshal(body, &errResp) == nil {
-			if msg, ok := errResp["error"].(string); ok {
-				fatal("Execution failed: %s", msg)
-			}
+		var errResp ExecuteError
+		if json.Unmarshal(body, &errResp) == nil && errResp.Message != "" {
+			printLogs(errResp.Logs)
+			fatal("Execution failed: %s", errResp.Message)
 		}
 		fatal("Execution failed with status %d: %s", resp.StatusCode, string(body))
 	}
@@ -80,26 +79,7 @@ func runFunction(cmd *cobra.Command, args []string) {
 	err = json.Unmarshal(body, &execResp)
 	checkError(err, "Failed to parse response")
 
-	// Display logs
-	if len(execResp.Logs) > 0 {
-		logHeader := color.New(color.FgYellow, color.Bold)
-		logHeader.Println("📋 Console Output:")
-		fmt.Println()
-
-		for _, log := range execResp.Logs {
-			logColor := color.New(color.Faint)
-			switch log.Level {
-			case "error":
-				logColor = color.New(color.FgRed)
-			case "warn":
-				logColor = color.New(color.FgYellow)
-			case "info":
-				logColor = color.New(color.FgCyan)
-			}
-			logColor.Printf("  [%s] %s\n", log.Level, log.Message)
-		}
-		fmt.Println()
-	}
+	printLogs(execResp.Logs)
 
 	// Display output
 	resultHeader := color.New(color.FgGreen, color.Bold)
@@ -122,4 +102,29 @@ func runFunction(cmd *cobra.Command, args []string) {
 	// Display execution time
 	timeColor := color.New(color.Faint)
 	timeColor.Printf("⏱  Executed in %dms\n", execResp.ExecutionTimeMs)
+}
+
+// printLogs shows the console output of a function, colored by level
+func printLogs(logs []LogEntry) {
+	if len(logs) == 0 {
+		return
+	}
+
+	logHeader := color.New(color.FgYellow, color.Bold)
+	logHeader.Println("📋 Console Output:")
+	fmt.Println()
+
+	for _, log := range logs {
+		logColor := color.New(color.Faint)
+		switch log.Level {
+		case "error":
+			logColor = color.New(color.FgRed)
+		case "warn":
+			logColor = color.New(color.FgYellow)
+		case "info":
+			logColor = color.New(color.FgCyan)
+		}
+		logColor.Printf("  [%s] %s\n", log.Level, log.Message)
+	}
+	fmt.Println()
 }

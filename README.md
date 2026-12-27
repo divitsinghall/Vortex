@@ -2,7 +2,7 @@
 
 # ⚡ Vortex
 
-### A High-Performance, Geo-Distributed Serverless Runtime
+### A Serverless JavaScript Runner Built with Go, Rust and V8
 
 [![Rust](https://img.shields.io/badge/Rust-000000?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
 [![Go](https://img.shields.io/badge/Go-00ADD8?style=flat-square&logo=go&logoColor=white)](https://golang.org/)
@@ -11,7 +11,7 @@
 [![Redis](https://img.shields.io/badge/Redis-DC382D?style=flat-square&logo=redis&logoColor=white)](https://redis.io/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
 
-**Vortex is not a Docker wrapper.** It's a production-grade serverless platform that embeds V8 Isolates directly in Rust to achieve **sub-5ms cold starts**—100x faster than container-based solutions.
+Vortex stores JavaScript functions and runs them on demand. Each call runs in its own operating system process with its own V8 isolate, embedded in a Rust program.
 
 [Quick Start](#-quick-start) • [Architecture](#-architecture) • [Features](#-key-features) • [Documentation](#-usage-guide) • [Engineering](#-engineering-decisions)
 
@@ -23,7 +23,7 @@
 
 Vortex is a complete serverless platform inspired by Cloudflare Workers and AWS Lambda@Edge, built from scratch to demonstrate:
 
-- **V8 Isolate Architecture**: JavaScript execution in memory-isolated sandboxes without container overhead
+- **Process per Call**: Each call starts a new process with its own V8 isolate, so calls share no memory
 - **Go Control Plane**: HTTP API orchestration with concurrent worker pools
 - **Real-Time Observability**: Redis Pub/Sub log streaming via WebSocket
 - **Unified Deployment**: Multi-stage Docker builds packaging Rust and Go binaries
@@ -79,32 +79,38 @@ flowchart TB
 
 ## ✨ Key Features
 
-### ⚡ Zero-Copy Cold Starts
+### ⚡ V8 Startup Snapshot
 
-Traditional serverless platforms spin up containers for each function, incurring 100-500ms cold starts. Vortex uses **V8 Heap Snapshots** to pre-compile the JavaScript context at build time:
+`build.rs` runs `bootstrap.js` once at build time and saves the V8 heap to a file. Each new process loads that file instead of running the setup code again:
 
 ```rust
-// Build-time: Serialize V8 heap state
-let snapshot = JsRuntime::new(RuntimeOptions {
-    startup_snapshot: Some(BOOTSTRAP_SNAPSHOT),
-    ..Default::default()
-});
-
-// Runtime: Restore in <5ms
 let runtime = JsRuntime::new(RuntimeOptions {
-    startup_snapshot: Some(snapshot),
+    startup_snapshot: Some(STARTUP_SNAPSHOT),
     ..Default::default()
 });
 ```
 
-### 🔒 Secure Sandboxing
+### 🔒 Sandboxing
 
 Each function executes in an isolated V8 context via `deno_core`. Memory is completely separated between invocations:
 
 - No shared state between functions
 - No filesystem access (unless explicitly granted)
 - No network access (controlled via ops)
-- Configurable CPU time limits
+- Fixed time limit of 5 seconds per call, including time spent waiting
+
+The runtime also limits what one call can use:
+
+| Limit | Default | Flag |
+|-------|---------|------|
+| V8 heap | 128 MB | `--max-heap-mb` |
+| Total log size | 1 MB | `--max-log-bytes` |
+
+A script that reaches the heap limit fails with `memory limit exceeded`. V8 needs some spare memory to stop the script, so the heap can briefly grow to twice the limit. One very large allocation, such as `new Array(5e7).fill(1)`, can still make V8 abort the process.
+
+The buffers behind typed arrays (`Uint8Array` and similar) are stored outside the V8 heap, so the heap limit does not count them. Set a memory limit on the container as well.
+
+Known limit: in script errors, column numbers on line 1 are 14 too high, because the runtime places the code inside an async function. Line numbers and all other columns are correct.
 
 ### 🌊 Real-Time Observability
 
@@ -123,7 +129,7 @@ A single Docker image contains both the Go API and Rust runtime, enabling `os/ex
 
 ```dockerfile
 # Multi-stage build: Rust + Go → debian-slim
-FROM rust:1.83-bookworm AS rust-builder
+FROM rust:1.88.0-bookworm AS rust-builder
 FROM golang:1.22-bookworm AS go-builder
 FROM debian:bookworm-slim AS runtime
 COPY --from=rust-builder /vortex-runtime /usr/local/bin/
@@ -157,7 +163,7 @@ git clone https://github.com/divitsinghall/Vortex.git
 cd Vortex
 
 # Start the entire platform
-docker-compose up --build
+docker compose up --build
 
 # Services:
 #   - API:      http://localhost:8080
@@ -205,7 +211,7 @@ $ vortex init
 // index.js
 console.log("🚀 Function starting...");
 
-// Async operations work seamlessly
+// Top-level await works
 await new Promise(resolve => setTimeout(resolve, 100));
 
 // Perform computation
@@ -218,7 +224,7 @@ const result = {
 console.log("Result:", JSON.stringify(result, null, 2));
 
 // Return data to the caller
-Vortex.return(result);
+return result;
 ```
 
 ### 3. Deploy
@@ -266,54 +272,15 @@ $ vortex run a1b2c3d4-e5f6-7890-abcd-ef1234567890
 
 ## 🔬 Engineering Decisions
 
-### Why V8 Isolates vs Docker Containers?
+### Why One Process per Call?
 
-| Metric | Docker Container | V8 Isolate |
-|--------|------------------|------------|
-| Cold Start | 100-500ms | <5ms |
-| Memory Overhead | 50-200MB | 2-10MB |
-| Startup Model | Fork + Exec | Heap Restore |
-| Isolation | Process-level | Memory-level |
+Each call runs in its own process with its own V8 isolate. A crash or a memory leak ends with that process, and calls share no memory. The cost is that every call has to start a process. Many isolates in one process would start faster, but they would be separated only by V8.
 
-Docker containers require kernel-level process isolation, filesystem mounting, and network namespace setup. V8 Isolates share the same process but maintain complete memory separation through V8's security model—the same technology that isolates browser tabs.
+All calls run inside the one backend container, so they share its file system, network and memory limit.
 
-### The "TCP in Snapshot" Problem
+### Snapshot and Base Image
 
-V8 Heap Snapshots serialize the entire JavaScript heap state at build time. However, **OS resources like TCP connections cannot be serialized**:
-
-```rust
-// ❌ This panics when restoring the snapshot:
-// "Cannot serialize external object: TcpStream"
-let redis_client = connect_to_redis();
-let snapshot = create_snapshot_with(redis_client);
-
-// ✅ Solution: Initialize connections AFTER snapshot load
-let runtime = restore_from_snapshot();
-runtime.inject_redis_client(connect_to_redis()); // Post-load injection
-```
-
-We solved this by:
-1. Creating snapshots with only serializable JavaScript context
-2. Injecting Redis publishers via Rust ops after runtime initialization
-3. Using `op_log` to bridge JS `console.log` to Rust's Redis client
-
-### GLIBC Compatibility
-
-The Rust runtime links against V8, which is compiled with glibc. Alpine Linux uses musl libc, causing:
-
-```
-Error: /lib/ld-musl-x86_64.so.1: Symbol not found: __cxa_thread_atexit_impl
-```
-
-**Solution**: Use `debian:bookworm-slim` as the base image. It provides glibc compatibility while remaining reasonably small (~80MB).
-
-```dockerfile
-# ❌ Alpine: musl libc - V8 crashes
-FROM alpine:latest
-
-# ✅ Debian Slim: glibc - V8 works
-FROM debian:bookworm-slim
-```
+The snapshot contains only the JavaScript setup code. The runtime connects to Redis after the snapshot loads. The backend image uses Debian and not Alpine, because the V8 library needs glibc.
 
 ---
 
@@ -326,7 +293,7 @@ Vortex/
 │   │   ├── main.rs          # CLI entrypoint
 │   │   ├── worker.rs        # JsRuntime wrapper
 │   │   ├── ops.rs           # Custom Deno ops (console, sleep)
-│   │   └── bootstrap.rs     # JavaScript polyfills
+│   │   └── bootstrap.js     # JavaScript polyfills
 │   ├── Cargo.toml
 │   └── build.rs             # Snapshot generation
 │
@@ -363,9 +330,8 @@ Vortex/
 ### Local Development (Without Docker)
 
 ```bash
-# Terminal 1: Start infrastructure
-cd vortex-api
-docker-compose up minio redis
+# Terminal 1: Start MinIO and Redis from the repo root
+docker compose up minio redis
 
 # Terminal 2: Build Rust runtime
 cd vortex-runtime
@@ -377,6 +343,7 @@ go run cmd/server/main.go
 
 # Terminal 4: Run frontend
 cd vortex-web
+npm ci
 npm run dev
 ```
 
@@ -389,10 +356,30 @@ npm run dev
 | `MINIO_ACCESS_KEY` | `minioadmin` | MinIO access key |
 | `MINIO_SECRET_KEY` | `minioadmin` | MinIO secret key |
 | `VORTEX_RUNTIME_PATH` | Auto-detected | Path to Rust binary |
+| `VORTEX_LISTEN_ADDR` | `127.0.0.1:8080` | Address the API listens on. The Docker image sets `0.0.0.0:8080` |
+| `VORTEX_ALLOWED_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Addresses of the dashboard, separated by commas. Read by the API and the dashboard server |
+| `VORTEX_API_TOKEN` | not set | Token that the API requires. Read by the API, the dashboard server and the CLI |
+| `VORTEX_API_URL` | `http://localhost:8080` | API address that the dashboard server uses |
+
+### API Token
+
+Set `VORTEX_API_TOKEN` to protect the API. Without it, requests are not checked.
+
+```bash
+export VORTEX_API_TOKEN="$(openssl rand -hex 32)"
+docker compose up --build
+vortex deploy index.js   # the CLI reads the same variable
+```
+
+The dashboard server adds the token to its calls, so the browser never receives it. The dashboard has no login, so anyone who can open it can run code through it. For this reason, Docker Compose publishes the dashboard and the API on `127.0.0.1` only.
+
+Log stream tickets are kept in memory, so this works with one API server only.
 
 ---
 
 ## 📚 API Reference
+
+When `VORTEX_API_TOKEN` is set, every `POST` request needs the header `Authorization: Bearer <token>`. Otherwise the status is `401`.
 
 ### `POST /deploy`
 
@@ -401,7 +388,7 @@ Deploy a new function.
 ```bash
 curl -X POST http://localhost:8080/deploy \
   -H "Content-Type: application/json" \
-  -d '{"code": "Vortex.return({hello: \"world\"});"}'
+  -d '{"code": "return {hello: \"world\"};"}'
 ```
 
 **Response:**
@@ -410,6 +397,8 @@ curl -X POST http://localhost:8080/deploy \
   "function_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
 }
 ```
+
+Errors: `400` invalid JSON or empty code, `413` body larger than 1 MB.
 
 ### `POST /execute/{function_id}`
 
@@ -429,6 +418,21 @@ curl -X POST http://localhost:8080/execute/a1b2c3d4-e5f6-7890-abcd-ef1234567890
   "execution_time_ms": 42
 }
 ```
+
+If the function throws, the status is `422` and the response has the error and the logs so far:
+
+```json
+{
+  "error": "Unprocessable Entity",
+  "message": "Error: boom\n    at [vortex:user_script]:2:7",
+  "logs": [
+    { "level": "log", "message": "Hello!", "timestamp": "..." }
+  ],
+  "execution_time_ms": 3
+}
+```
+
+Other errors: `400` invalid function ID, `404` unknown function, `422` too much output, `503` all workers busy, `504` timeout.
 
 ### `GET /health`
 
@@ -451,6 +455,8 @@ curl http://localhost:8080/health
 
 Real-time log streaming during execution.
 
+When `VORTEX_API_TOKEN` is set, first call `POST /ws-ticket/{function_id}`. It returns `{"ticket": "..."}`. Add the ticket to the address as `?ticket=...`. It works once, for that function, for 30 seconds.
+
 ```javascript
 const ws = new WebSocket('ws://localhost:8080/ws/a1b2c3d4-...');
 ws.onmessage = (event) => {
@@ -463,7 +469,6 @@ ws.onmessage = (event) => {
 
 ## 🗺️ Roadmap
 
-- [ ] **Edge Deployment**: Geo-distributed runtime nodes
 - [ ] **Cron Triggers**: Scheduled function execution
 - [ ] **KV Storage**: Durable key-value store per function
 - [ ] **Metrics Dashboard**: Prometheus + Grafana integration
