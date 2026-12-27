@@ -157,7 +157,7 @@ git clone https://github.com/divitsinghall/Vortex.git
 cd Vortex
 
 # Start the entire platform
-docker-compose up --build
+docker compose up --build
 
 # Services:
 #   - API:      http://localhost:8080
@@ -363,9 +363,8 @@ Vortex/
 ### Local Development (Without Docker)
 
 ```bash
-# Terminal 1: Start infrastructure
-cd vortex-api
-docker-compose up minio redis
+# Terminal 1: Start MinIO and Redis from the repo root
+docker compose up minio redis
 
 # Terminal 2: Build Rust runtime
 cd vortex-runtime
@@ -377,6 +376,7 @@ go run cmd/server/main.go
 
 # Terminal 4: Run frontend
 cd vortex-web
+npm ci
 npm run dev
 ```
 
