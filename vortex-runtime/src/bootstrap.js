@@ -2,7 +2,8 @@
 // This file is embedded into the V8 snapshot at compile time.
 
 // Saved here because worker.rs deletes the Deno global before user code runs
-const ops = Deno.core.ops;
+const core = Deno.core;
+const ops = core.ops;
 
 // Polyfill console object to capture logs via our custom op
 globalThis.console = {
@@ -79,7 +80,11 @@ async function runInterval(id, callback, delay) {
 }
 
 function clearTimer(id) {
-    activeTimers.delete(id);
+    if (activeTimers.has(id)) {
+        // The sleep itself cannot be stopped, so tell the event loop not to wait for it
+        core.unrefOpPromise(activeTimers.get(id));
+        activeTimers.delete(id);
+    }
 }
 
 globalThis.setTimeout = (callback, delay = 0) => {

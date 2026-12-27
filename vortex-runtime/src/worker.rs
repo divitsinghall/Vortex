@@ -13,7 +13,7 @@ use std::rc::Rc;
 use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
-use deno_core::{extension, v8, JsRuntime, RuntimeOptions};
+use deno_core::{extension, v8, JsRuntime, PollEventLoopOptions, RuntimeOptions};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
@@ -298,6 +298,12 @@ impl VortexWorker {
             }
         };
 
+        // The script may have started timers that it did not await
+        self.runtime
+            .run_event_loop(PollEventLoopOptions::default())
+            .await
+            .map_err(|e| anyhow!("Event loop error: {}", e))?;
+
         let execution_time_ms = start.elapsed().as_millis() as u64;
 
         // Collect logs
@@ -476,6 +482,45 @@ mod tests {
             "#;
             let result = worker.run(code).await.unwrap();
             assert_eq!(result.output, Some(serde_json::json!(0)));
+        });
+    }
+
+    #[test]
+    fn test_timers_that_are_not_awaited_still_fire() {
+        run_with_v8(|| async {
+            let mut worker = VortexWorker::new().unwrap();
+            let code = "setTimeout(() => console.log('x'), 20); return 1";
+            let result = worker.run(code).await.unwrap();
+            assert_eq!(result.output, Some(serde_json::json!(1)));
+            assert_eq!(result.logs.len(), 1);
+            assert_eq!(result.logs[0].message, "x");
+        });
+    }
+
+    #[test]
+    fn test_cleared_timer_does_not_delay_the_result() {
+        run_with_v8(|| async {
+            let mut worker = VortexWorker::new().unwrap();
+            let code = "const id = setTimeout(() => {}, 2000); clearTimeout(id); return 1";
+            let result = worker.run(code).await.unwrap();
+            assert_eq!(result.output, Some(serde_json::json!(1)));
+            assert!(result.execution_time_ms < 1000);
+        });
+    }
+
+    #[test]
+    fn test_clearing_one_timer_does_not_drop_another() {
+        run_with_v8(|| async {
+            let mut worker = VortexWorker::new().unwrap();
+            let code = r#"
+                const id = setInterval(() => clearInterval(id), 5);
+                const other = setTimeout(() => {}, 2000);
+                setTimeout(() => clearTimeout(other), 10);
+                setTimeout(() => console.log('last'), 60);
+            "#;
+            let result = worker.run(code).await.unwrap();
+            assert_eq!(result.logs.len(), 1);
+            assert!(result.execution_time_ms < 1000);
         });
     }
 }
