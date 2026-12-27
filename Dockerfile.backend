@@ -18,7 +18,7 @@ COPY vortex-runtime/src ./src
 RUN cargo build --release --locked
 
 
-FROM golang:1.22-bookworm AS go-builder
+FROM golang:1.27.5-bookworm AS go-builder
 
 WORKDIR /build
 

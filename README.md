@@ -130,7 +130,7 @@ A single Docker image contains both the Go API and Rust runtime, enabling `os/ex
 ```dockerfile
 # Multi-stage build: Rust + Go → debian-slim
 FROM rust:1.88.0-bookworm AS rust-builder
-FROM golang:1.22-bookworm AS go-builder
+FROM golang:1.27.5-bookworm AS go-builder
 FROM debian:bookworm-slim AS runtime
 COPY --from=rust-builder /vortex-runtime /usr/local/bin/
 COPY --from=go-builder /vortex-api /usr/local/bin/
@@ -153,7 +153,8 @@ console.log("Non-blocking timer!");
 ### Prerequisites
 
 - [Docker](https://www.docker.com/) & [Docker Compose](https://docs.docker.com/compose/)
-- [Go 1.22+](https://golang.org/) (for CLI)
+- [Go 1.27+](https://golang.org/) (for CLI)
+- [Node.js 26](https://nodejs.org/) (for dashboard development without Docker)
 
 ### One-Command Deployment
 
