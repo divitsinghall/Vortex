@@ -618,4 +618,53 @@ mod tests {
             );
         });
     }
+
+    #[test]
+    fn test_errors_are_logged_with_their_stack() {
+        run_with_v8(|| async {
+            let mut worker = VortexWorker::new().unwrap();
+            let code = r#"
+                const error = new TypeError('boom');
+                console.error('failed:', error);
+                console.log({ error });
+                console.log([error]);
+            "#;
+            let result = worker.run(code).await;
+            assert_eq!(result.error, None);
+            assert_eq!(result.logs.len(), 3);
+            for entry in &result.logs {
+                assert!(entry.message.contains("TypeError: boom"), "{entry:?}");
+                assert!(
+                    entry.message.contains("[vortex:user_script]:2:"),
+                    "{entry:?}"
+                );
+            }
+            assert!(result.logs[0]
+                .message
+                .starts_with("failed: TypeError: boom\n"));
+        });
+    }
+
+    #[test]
+    fn test_errors_without_a_stack_are_logged_with_name_and_message() {
+        run_with_v8(|| async {
+            let mut worker = VortexWorker::new().unwrap();
+            let code = r#"
+                const error = new RangeError('too big');
+                delete error.stack;
+                console.log(error);
+                error.stack = undefined;
+                console.log(error);
+                console.log({ list: [error] });
+            "#;
+            let result = worker.run(code).await;
+            assert_eq!(result.error, None);
+            assert_eq!(result.logs[0].message, "RangeError: too big");
+            assert_eq!(result.logs[1].message, "RangeError: too big");
+            assert_eq!(
+                result.logs[2].message,
+                r#"{"list":["RangeError: too big"]}"#
+            );
+        });
+    }
 }

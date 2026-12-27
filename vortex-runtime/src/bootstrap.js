@@ -5,10 +5,29 @@
 const core = Deno.core;
 const ops = core.ops;
 
+function formatError(error) {
+    if (typeof error.stack === 'string' && error.stack !== '') {
+        return error.stack;
+    }
+    // Gives the name and the message
+    return String(error);
+}
+
+// JSON.stringify turns an Error into {}, because its fields are not enumerable
+function replaceError(key, value) {
+    if (value instanceof Error) {
+        return formatError(value);
+    }
+    return value;
+}
+
 function formatArgument(arg) {
+    if (arg instanceof Error) {
+        return formatError(arg);
+    }
     if (typeof arg === 'object' && arg !== null) {
         try {
-            return JSON.stringify(arg);
+            return JSON.stringify(arg, replaceError);
         } catch (e) {
             return String(arg);
         }
