@@ -2,7 +2,7 @@
 import test, { after, before, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
-import { forwardPost, notFound } from './apiProxy.ts';
+import { checkHealth, forwardPost, notFound } from './apiProxy.ts';
 
 const ID = 'a1b2c3d4-e5f6-4890-abcd-ef1234567890';
 const ONE_MB = 1024 * 1024;
@@ -156,4 +156,32 @@ test('a malformed token or an unreachable API gives 502 without the token', asyn
     const unreachable = await post('/api/deploy');
     assert.equal(unreachable.status, 502);
     assert.doesNotMatch(await unreachable.text(), /secret/);
+});
+
+function get(path) {
+    return checkHealth(new Request(`http://localhost:3000${path}`));
+}
+
+test('the health check is forwarded without the token', async () => {
+    const response = await get('/api/health');
+    assert.equal(response.status, 200);
+    assert.equal(received.length, 1);
+    assert.equal(received[0].method, 'GET');
+    assert.equal(received[0].url, '/health');
+    assert.equal(received[0].headers.authorization, undefined);
+});
+
+test('an unhealthy or unreachable API gives 502', async () => {
+    answer = { status: 500, body: '{}' };
+    assert.equal((await get('/api/health')).status, 502);
+
+    process.env.VORTEX_API_URL = 'http://127.0.0.1:1';
+    assert.equal((await get('/api/health')).status, 502);
+});
+
+test('other GET paths get 404 and are not forwarded', async () => {
+    for (const path of ['/api/deploy', '/api/health/', '/api/health/more', `/api/execute/${ID}`]) {
+        assert.equal((await get(path)).status, 404, path);
+    }
+    assert.equal(received.length, 0);
 });

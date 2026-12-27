@@ -150,7 +150,7 @@ I would build it if a load test with realistic functions showed that process sta
 - One very large allocation, such as `new Array(5e7).fill(1)`, can make V8 end the process. The caller then gets a 500.
 - Ten calls at once that each return a list of millions of numbers can use up the 2 GB, and some of them then get a 500.
 - In script errors, column numbers on line 1 are 14 too high.
-- The dashboard loads its editor from a CDN, so it needs internet access. Its "Backend Connected" label is fixed text and checks nothing.
+- The dashboard loads its editor from a CDN, so it needs internet access.
 
 ## Tests
 

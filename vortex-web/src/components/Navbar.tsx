@@ -1,6 +1,28 @@
 'use client';
 
 import { Zap } from 'lucide-react';
+import { useBackendStatus } from '@/hooks/useBackendStatus';
+
+function BackendLabel() {
+    const status = useBackendStatus();
+
+    let text = 'Checking backend';
+    let color = 'bg-muted-foreground';
+    if (status === 'connected') {
+        text = 'Backend connected';
+        color = 'bg-emerald-500';
+    } else if (status === 'disconnected') {
+        text = 'Backend not connected';
+        color = 'bg-red-500';
+    }
+
+    return (
+        <span role="status" className="flex items-center gap-1.5 text-xs text-muted-foreground">
+            <span className={`w-2 h-2 rounded-full ${color}`} />
+            {text}
+        </span>
+    );
+}
 
 export function Navbar() {
     return (
@@ -20,13 +42,7 @@ export function Navbar() {
 
             <div className="flex-1" />
 
-            {/* Fixed text. Nothing checks the connection. */}
-            <div className="flex items-center gap-2 text-xs text-muted-foreground">
-                <span className="flex items-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500 animate-pulse" />
-                    Backend Connected
-                </span>
-            </div>
+            <BackendLabel />
         </header>
     );
 }
