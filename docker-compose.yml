@@ -108,9 +108,10 @@ services:
   redis:
     image: redis:8.4.0-alpine
     container_name: vortex-redis
-    # Local only, because Redis has no password
+    # Local only, because Redis has no password. The port is only for local development,
+    # so change it if the machine already runs Redis.
     ports:
-      - "127.0.0.1:6379:6379"
+      - "127.0.0.1:${REDIS_PORT:-6379}:6379"
     command: redis-server --appendonly yes
     volumes:
       - redis_data:/data
