@@ -218,7 +218,7 @@ const result = {
 console.log("Result:", JSON.stringify(result, null, 2));
 
 // Return data to the caller
-Vortex.return(result);
+return result;
 ```
 
 ### 3. Deploy
@@ -401,7 +401,7 @@ Deploy a new function.
 ```bash
 curl -X POST http://localhost:8080/deploy \
   -H "Content-Type: application/json" \
-  -d '{"code": "Vortex.return({hello: \"world\"});"}'
+  -d '{"code": "return {hello: \"world\"};"}'
 ```
 
 **Response:**

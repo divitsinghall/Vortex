@@ -12,7 +12,7 @@ const sampleCode = `// Welcome to Vortex!
 // This is a sample serverless function.
 // Modify it and deploy with: vortex deploy index.js
 
-console.log("Hello from Vortex! 🚀");
+console.log("Hello from Vortex!");
 
 // Perform some computation
 const result = {
@@ -24,7 +24,7 @@ const result = {
 console.log("Result:", JSON.stringify(result, null, 2));
 
 // Return the result to the caller
-Vortex.return(result);
+return result;
 `
 
 // initCmd represents the init command
