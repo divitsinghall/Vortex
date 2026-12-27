@@ -106,6 +106,17 @@ Each function executes in an isolated V8 context via `deno_core`. Memory is comp
 - No network access (controlled via ops)
 - Configurable CPU time limits
 
+The runtime also limits what one call can use:
+
+| Limit | Default | Flag |
+|-------|---------|------|
+| V8 heap | 128 MB | `--max-heap-mb` |
+| Total log size | 1 MB | `--max-log-bytes` |
+
+A script that reaches the heap limit fails with `memory limit exceeded`. V8 needs some spare memory to stop the script, so the heap can briefly grow to twice the limit. One very large allocation, such as `new Array(5e7).fill(1)`, can still make V8 abort the process.
+
+The buffers behind typed arrays (`Uint8Array` and similar) are stored outside the V8 heap, so the heap limit does not count them. Set a memory limit on the container as well.
+
 ### 🌊 Real-Time Observability
 
 Console output streams to your terminal in real-time via Redis Pub/Sub:

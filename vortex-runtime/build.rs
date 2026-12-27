@@ -9,6 +9,8 @@ use std::env;
 use std::path::PathBuf;
 
 // Import the actual ops module to ensure Single Source of Truth
+// The build script does not use every function in ops.rs
+#[allow(dead_code)]
 #[path = "src/ops.rs"]
 mod ops;
 

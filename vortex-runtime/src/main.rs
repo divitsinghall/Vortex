@@ -5,11 +5,13 @@
 //! the Vortex API (Go) for function execution.
 //!
 //! Usage:
-//!   vortex-runtime <path-to-js-file> [--redis-url <url>] [--function-id <id>]
+//!   vortex-runtime <path-to-js-file> [options]
 //!
 //! Options:
 //!   --redis-url <url>    Redis URL for real-time log streaming (e.g., redis://localhost:6379)
 //!   --function-id <id>   Function ID for Redis channel name (logs:<function_id>)
+//!   --max-heap-mb <n>    V8 heap limit in MB (default: 128)
+//!   --max-log-bytes <n>  Limit on the total size of the logs (default: 1048576)
 //!
 //! Output (JSON to stdout):
 //!   {
@@ -26,8 +28,9 @@ use std::fs;
 use std::process;
 
 use anyhow::{anyhow, Result};
+use deno_core::v8::V8;
 use serde::Serialize;
-use vortex_runtime::{LogEntry, VortexWorker};
+use vortex_runtime::{Limits, LogEntry, VortexWorker};
 
 /// CLI output structure matching what the Go API expects.
 #[derive(Serialize)]
@@ -62,6 +65,20 @@ struct CliArgs {
     file_path: String,
     redis_url: Option<String>,
     function_id: Option<String>,
+    limits: Limits,
+}
+
+/// Parses the value of a limit flag
+fn parse_limit(name: &str, value: &str) -> Result<usize> {
+    let limit = value
+        .parse()
+        .map_err(|_| anyhow!("{} must be a whole number, got '{}'", name, value))?;
+
+    // V8 treats a heap limit of 0 as "use the default"
+    if limit == 0 {
+        return Err(anyhow!("{} must be more than 0", name));
+    }
+    Ok(limit)
 }
 
 /// Parse command line arguments
@@ -70,11 +87,13 @@ fn parse_args() -> Result<CliArgs> {
 
     if args.len() < 2 {
         return Err(anyhow!(
-            "Usage: {} <path-to-js-file> [--redis-url <url>] [--function-id <id>]\n\n\
+            "Usage: {} <path-to-js-file> [options]\n\n\
              Executes JavaScript from a file and outputs JSON result to stdout.\n\n\
              Options:\n  \
                --redis-url <url>    Redis URL for real-time log streaming\n  \
-               --function-id <id>   Function ID for Redis channel name",
+               --function-id <id>   Function ID for Redis channel name\n  \
+               --max-heap-mb <n>    V8 heap limit in MB (default: 128)\n  \
+               --max-log-bytes <n>  Limit on the total size of the logs (default: 1048576)",
             args.first().map(|s| s.as_str()).unwrap_or("vortex-runtime")
         ));
     }
@@ -82,6 +101,7 @@ fn parse_args() -> Result<CliArgs> {
     let file_path = args[1].clone();
     let mut redis_url: Option<String> = None;
     let mut function_id: Option<String> = None;
+    let mut limits = Limits::default();
 
     // Parse optional arguments
     let mut i = 2;
@@ -103,6 +123,22 @@ fn parse_args() -> Result<CliArgs> {
                     return Err(anyhow!("--function-id requires a value"));
                 }
             }
+            "--max-heap-mb" => {
+                if i + 1 < args.len() {
+                    limits.max_heap_mb = parse_limit("--max-heap-mb", &args[i + 1])?;
+                    i += 2;
+                } else {
+                    return Err(anyhow!("--max-heap-mb requires a value"));
+                }
+            }
+            "--max-log-bytes" => {
+                if i + 1 < args.len() {
+                    limits.max_log_bytes = parse_limit("--max-log-bytes", &args[i + 1])?;
+                    i += 2;
+                } else {
+                    return Err(anyhow!("--max-log-bytes requires a value"));
+                }
+            }
             _ => {
                 return Err(anyhow!("Unknown argument: {}", args[i]));
             }
@@ -113,12 +149,16 @@ fn parse_args() -> Result<CliArgs> {
         file_path,
         redis_url,
         function_id,
+        limits,
     })
 }
 
 // deno_core only supports a single-threaded Tokio runtime
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
+    // This optimization removes the check that lets V8 stop some endless loops
+    V8::set_flags_from_string("--no-turboshaft-loop-unrolling");
+
     if let Err(e) = run().await {
         eprintln!("Error: {}", e);
         process::exit(1);
@@ -142,7 +182,7 @@ async fn run() -> Result<()> {
     };
 
     // Create worker with optional Redis support
-    let mut worker = VortexWorker::new_with_redis(redis_client, cli_args.function_id)
+    let mut worker = VortexWorker::new_with_redis(redis_client, cli_args.function_id, cli_args.limits)
         .map_err(|e| anyhow!("Failed to initialize runtime: {}", e))?;
 
     let result = worker.run(&code).await;

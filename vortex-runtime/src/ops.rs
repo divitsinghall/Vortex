@@ -47,8 +47,56 @@ impl LogEntry {
     }
 }
 
+/// Rough size of the timestamp, level and JSON around each message.
+/// Counting it means that empty lines also use up the limit.
+const LOG_ENTRY_OVERHEAD: usize = 100;
+
+/// The logs of one run, up to a maximum size.
+pub struct LogBuffer {
+    pub entries: Vec<LogEntry>,
+    max_bytes: usize,
+    used_bytes: usize,
+    truncated: bool,
+}
+
+impl LogBuffer {
+    pub fn new(max_bytes: usize) -> Self {
+        Self {
+            entries: Vec::new(),
+            max_bytes,
+            used_bytes: 0,
+            truncated: false,
+        }
+    }
+
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.used_bytes = 0;
+        self.truncated = false;
+    }
+
+    /// Stores a log and returns the stored entry, or None if it was dropped.
+    /// The first log over the limit is replaced by a line saying so.
+    pub fn add(&mut self, level: String, message: String) -> Option<LogEntry> {
+        if self.truncated {
+            return None;
+        }
+
+        let mut entry = LogEntry::new(level, message);
+        self.used_bytes += entry.message.len() + LOG_ENTRY_OVERHEAD;
+        if self.used_bytes > self.max_bytes {
+            self.truncated = true;
+            let message = format!("logs truncated, the limit is {} bytes", self.max_bytes);
+            entry = LogEntry::new("warn".to_string(), message);
+        }
+
+        self.entries.push(entry.clone());
+        Some(entry)
+    }
+}
+
 /// Type alias for the log storage used in OpState
-pub type LogStorage = Rc<RefCell<Vec<LogEntry>>>;
+pub type LogStorage = Rc<RefCell<LogBuffer>>;
 
 /// Redis publisher for real-time log streaming.
 /// Uses an unbounded mpsc channel for fire-and-forget publishing.
@@ -80,11 +128,11 @@ pub type RedisPublisherState = Rc<RefCell<Option<RedisPublisher>>>;
 pub fn op_log(state: &OpState, #[string] level: String, #[string] message: String) {
     // Try to get LogStorage - may not exist during snapshot generation
     if let Some(log_storage) = state.try_borrow::<LogStorage>() {
-        let entry = LogEntry::new(level, message);
-        
-        // Store locally for the ExecutionResult
-        log_storage.borrow_mut().push(entry.clone());
-        
+        let entry = match log_storage.borrow_mut().add(level, message) {
+            Some(entry) => entry,
+            None => return,
+        };
+
         // Try to get RedisPublisher - may not exist
         if let Some(redis_pub) = state.try_borrow::<RedisPublisherState>() {
             // Fire-and-forget publish to Redis if configured
@@ -137,6 +185,17 @@ mod tests {
         let now = Utc::now();
         let diff = now.signed_duration_since(entry.timestamp);
         assert!(diff.num_seconds() < 1);
+    }
+
+    #[test]
+    fn test_empty_logs_use_up_the_limit() {
+        let mut logs = LogBuffer::new(1000);
+        for _ in 0..50 {
+            logs.add("log".to_string(), String::new());
+        }
+        // Ten entries fit, plus the line saying logs were truncated
+        assert_eq!(logs.entries.len(), 11);
+        assert!(logs.entries[10].message.contains("logs truncated"));
     }
 
     #[test]

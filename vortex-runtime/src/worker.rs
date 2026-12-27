@@ -8,7 +8,7 @@
 //! - Result collection with timing metrics
 //! - Real-time log streaming via Redis Pub/Sub (optional)
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
@@ -18,13 +18,28 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::ops::{op_get_time_ms, op_log, op_sleep, LogEntry, LogStorage, RedisPublisher, RedisPublisherState};
+use crate::ops::{op_get_time_ms, op_log, op_sleep, LogBuffer, LogEntry, LogStorage, RedisPublisher, RedisPublisherState};
 
 /// V8 heap with bootstrap.js already loaded, created by build.rs.
 static STARTUP_SNAPSHOT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/VORTEX_SNAPSHOT.bin"));
 
 /// Longest time to wait for the last logs to reach Redis.
 const LOG_FLUSH_TIMEOUT: Duration = Duration::from_millis(500);
+
+/// How much one run may use.
+pub struct Limits {
+    pub max_heap_mb: usize,
+    pub max_log_bytes: usize,
+}
+
+impl Default for Limits {
+    fn default() -> Self {
+        Self {
+            max_heap_mb: 128,
+            max_log_bytes: 1024 * 1024,
+        }
+    }
+}
 
 /// Result of executing a JavaScript script in the Vortex runtime.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -114,6 +129,8 @@ pub struct VortexWorker {
     redis_pub: RedisPublisherState,
     /// Receives a message when the publish thread has sent every log
     publish_done: Option<oneshot::Receiver<()>>,
+    /// Set by V8 when the script reaches the heap limit
+    heap_limit_reached: Rc<Cell<bool>>,
 }
 
 impl VortexWorker {
@@ -125,7 +142,7 @@ impl VortexWorker {
     ///
     /// Returns an error if the runtime setup script fails.
     pub fn new() -> Result<Self> {
-        Self::new_with_redis(None, None)
+        Self::new_with_redis(None, None, Limits::default())
     }
 
     /// Create a new VortexWorker with optional Redis Pub/Sub support.
@@ -149,9 +166,10 @@ impl VortexWorker {
     pub fn new_with_redis(
         redis_client: Option<redis::Client>,
         function_id: Option<String>,
+        limits: Limits,
     ) -> Result<Self> {
         // Create shared log storage that ops can write to
-        let log_storage: LogStorage = Rc::new(RefCell::new(Vec::new()));
+        let log_storage: LogStorage = Rc::new(RefCell::new(LogBuffer::new(limits.max_log_bytes)));
         
         // Create Redis publisher state (initially None)
         let redis_pub_state: RedisPublisherState = Rc::new(RefCell::new(None));
@@ -179,13 +197,30 @@ impl VortexWorker {
         // Build the runtime with our extension
         // Note: We intentionally don't add deno_fs, deno_net, etc.
         // to maintain a secure sandbox
-        let runtime = JsRuntime::new(RuntimeOptions {
+        let max_heap_bytes = limits.max_heap_mb * 1024 * 1024;
+        let mut runtime = JsRuntime::new(RuntimeOptions {
             extensions: vec![vortex_runtime::init_ops(
                 log_storage.clone(),
                 redis_pub_state.clone(),
             )],
             startup_snapshot: Some(STARTUP_SNAPSHOT),
+            create_params: Some(v8::CreateParams::default().heap_limits(0, max_heap_bytes)),
             ..Default::default()
+        });
+
+        let heap_limit_reached = Rc::new(Cell::new(false));
+        let limit_reached = heap_limit_reached.clone();
+        let isolate = runtime.v8_isolate().thread_safe_handle();
+        runtime.add_near_heap_limit_callback(move |current_limit, _| {
+            // Already raised once and the script did not stop, so let V8 abort
+            if limit_reached.get() {
+                return current_limit;
+            }
+
+            limit_reached.set(true);
+            isolate.terminate_execution();
+            // V8 needs spare memory to stop the script
+            current_limit * 2
         });
 
         let mut worker = Self {
@@ -193,6 +228,7 @@ impl VortexWorker {
             log_storage,
             redis_pub: redis_pub_state,
             publish_done,
+            heap_limit_reached,
         };
 
         worker.remove_deno_global()?;
@@ -238,10 +274,15 @@ impl VortexWorker {
             Err(e) => error = Some(e.to_string()),
         }
 
+        if self.heap_limit_reached.get() {
+            output = None;
+            error = Some("memory limit exceeded".to_string());
+        }
+
         ExecutionResult {
             output,
             error,
-            logs: self.log_storage.borrow().clone(),
+            logs: self.log_storage.borrow().entries.clone(),
             execution_time_ms: start.elapsed().as_millis() as u64,
         }
     }

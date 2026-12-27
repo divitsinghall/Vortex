@@ -1,11 +1,16 @@
 use std::process::{Command, Output};
 
 fn run_script(name: &str, code: &str) -> Output {
+    run_script_with_flags(name, code, &[])
+}
+
+fn run_script_with_flags(name: &str, code: &str, flags: &[&str]) -> Output {
     let file_name = format!("vortex-{}-{}.js", name, std::process::id());
     let script = std::env::temp_dir().join(file_name);
     std::fs::write(&script, code).unwrap();
     let output = Command::new(env!("CARGO_BIN_EXE_vortex-runtime"))
         .arg(&script)
+        .args(flags)
         .output()
         .unwrap();
     std::fs::remove_file(&script).unwrap();
@@ -67,5 +72,69 @@ fn runtime_failure_still_exits_with_1() {
         .arg("/no/such/file.js")
         .output()
         .unwrap();
+    assert_eq!(output.status.code(), Some(1));
+}
+
+#[test]
+fn endless_allocation_is_stopped() {
+    let code = "console.log('before'); const a = []; while (true) { a.push(new Array(1000).fill(1.5)); }";
+    let output = run_script("memory", code);
+    assert_eq!(output.status.code(), Some(0));
+
+    let result = parse_stdout(&output);
+    assert_eq!(result["error"], "memory limit exceeded");
+    assert_eq!(result["logs"][0]["message"], "before");
+}
+
+#[test]
+fn allocation_in_a_timer_is_stopped() {
+    let code = "setTimeout(() => { const a = []; while (true) { a.push({ n: a.length }); } }, 1); return 1;";
+    let output = run_script("timer-memory", code);
+    assert_eq!(output.status.code(), Some(0));
+
+    let result = parse_stdout(&output);
+    assert_eq!(result["error"], "memory limit exceeded");
+    assert_eq!(result["output"], serde_json::Value::Null);
+}
+
+#[test]
+fn log_loop_is_truncated() {
+    let code = "for (let i = 0; i < 100000; i++) { console.log('line ' + i); } return 'done';";
+    let output = run_script("log-loop", code);
+    assert_eq!(output.status.code(), Some(0));
+    assert!(output.stdout.len() < 1_100_000);
+
+    let result = parse_stdout(&output);
+    assert_eq!(result["output"], "done");
+
+    let logs = result["logs"].as_array().unwrap();
+    assert_eq!(logs[0]["message"], "line 0");
+    let mut truncated_lines = 0;
+    for log in logs {
+        if log["message"].as_str().unwrap().contains("logs truncated") {
+            truncated_lines += 1;
+        }
+    }
+    assert_eq!(truncated_lines, 1);
+    assert!(logs.last().unwrap()["message"].as_str().unwrap().contains("logs truncated"));
+}
+
+#[test]
+fn limits_can_be_set_with_flags() {
+    // About 80 MB of numbers, which fits in the default heap but not in 32 MB
+    let code = "const a = []; for (let i = 0; i < 10000; i++) { a.push(new Array(1000).fill(1.5)); } return a.length;";
+    let output = run_script("default-heap", code);
+    assert_eq!(parse_stdout(&output)["output"], 10000);
+    let output = run_script_with_flags("small-heap", code, &["--max-heap-mb", "32"]);
+    assert_eq!(parse_stdout(&output)["error"], "memory limit exceeded");
+
+    let code = "console.log('a'); console.log('b'); console.log('c');";
+    let output = run_script_with_flags("small-log", code, &["--max-log-bytes", "150"]);
+    assert_eq!(parse_stdout(&output)["logs"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+fn zero_heap_limit_is_rejected() {
+    let output = run_script_with_flags("zero-heap", "return 1;", &["--max-heap-mb", "0"]);
     assert_eq!(output.status.code(), Some(1));
 }

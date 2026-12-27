@@ -8,4 +8,4 @@ mod ops;
 mod worker;
 
 pub use ops::LogEntry;
-pub use worker::{ExecutionResult, VortexWorker};
+pub use worker::{ExecutionResult, Limits, VortexWorker};
