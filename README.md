@@ -402,6 +402,7 @@ npm run dev
 | `MINIO_ACCESS_KEY` | `minioadmin` | MinIO access key |
 | `MINIO_SECRET_KEY` | `minioadmin` | MinIO secret key |
 | `VORTEX_RUNTIME_PATH` | Auto-detected | Path to Rust binary |
+| `VORTEX_LISTEN_ADDR` | `127.0.0.1:8080` | Address the API listens on. The Docker image sets `0.0.0.0:8080` |
 | `VORTEX_ALLOWED_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Addresses of the dashboard, separated by commas. Read by the API and the dashboard server |
 | `VORTEX_API_TOKEN` | not set | Token that the API requires. Read by the API, the dashboard server and the CLI |
 | `VORTEX_API_URL` | `http://localhost:8080` | API address that the dashboard server uses |

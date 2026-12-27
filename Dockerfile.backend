@@ -52,6 +52,9 @@ COPY --from=go-builder /build/vortex-api /usr/local/bin/vortex-api
 
 ENV VORTEX_RUNTIME_PATH=/usr/local/bin/vortex-runtime
 
+# Docker cannot forward a port to a server that only listens on 127.0.0.1 in the container
+ENV VORTEX_LISTEN_ADDR=0.0.0.0:8080
+
 USER vortex
 
 EXPOSE 8080

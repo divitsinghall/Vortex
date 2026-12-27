@@ -38,7 +38,8 @@ func main() {
 	redisURL := "redis://" + redisAddr
 
 	cfg := Config{
-		ServerAddr:     ":8080",
+		// Local only, because the token is optional
+		ServerAddr:     getEnv("VORTEX_LISTEN_ADDR", "127.0.0.1:8080"),
 		RedisAddr:      redisAddr,
 		APIToken:       os.Getenv("VORTEX_API_TOKEN"),
 		AllowedOrigins: splitList(getEnv("VORTEX_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")),
