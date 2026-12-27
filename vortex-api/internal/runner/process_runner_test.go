@@ -2,11 +2,13 @@ package runner
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 // writeFakeRuntime saves a shell script that stands in for vortex-runtime.
@@ -59,4 +61,28 @@ echo "{\"output\":$code,\"logs\":[],\"execution_time_ms\":1}"`)
 		}()
 	}
 	wg.Wait()
+}
+
+func TestExecuteStopsTooMuchOutput(t *testing.T) {
+	tests := []struct {
+		name   string
+		script string
+	}{
+		{"stdout", "exec yes"},
+		{"stderr", "exec yes >&2"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			r := NewProcessRunner(ProcessRunnerConfig{BinaryPath: writeFakeRuntime(t, tt.script)})
+			start := time.Now()
+			_, err := r.Execute(context.Background(), "output-test", "")
+			if !errors.Is(err, ErrOutputTooLarge) {
+				t.Fatalf("error is %v, want ErrOutputTooLarge", err)
+			}
+			// Much sooner than the 5 second timeout, so the process was killed
+			if time.Since(start) > 3*time.Second {
+				t.Fatal("the process was not stopped early")
+			}
+		})
+	}
 }

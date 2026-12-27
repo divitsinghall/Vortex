@@ -9,7 +9,6 @@
 package runner
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -45,6 +44,9 @@ var (
 	// ErrTimeout is returned when script execution exceeds the deadline.
 	// The API layer should translate this to 504 Gateway Timeout.
 	ErrTimeout = errors.New("execution timeout")
+
+	// ErrOutputTooLarge is returned when a process prints more than maxOutputBytes.
+	ErrOutputTooLarge = errors.New("function output is too large")
 )
 
 // ProcessRunner executes JavaScript through the Rust vortex-runtime binary.
@@ -183,9 +185,11 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 	// Not a temp file, because parallel calls to one function would share it
 	cmd.Stdin = strings.NewReader(code)
 
-	var stdout, stderr bytes.Buffer
-	cmd.Stdout = &stdout
-	cmd.Stderr = &stderr
+	// cancel kills the process
+	stdout := &limitedBuffer{stop: cancel}
+	stderr := &limitedBuffer{stop: cancel}
+	cmd.Stdout = stdout
+	cmd.Stderr = stderr
 
 	log.Printf("Executing function %s via %s", functionID, r.binaryPath)
 	startTime := time.Now()
@@ -196,6 +200,11 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 	// -----------------------------------------------------------------
 	// STEP 5: Handle execution results
 	// -----------------------------------------------------------------
+	if stdout.exceeded || stderr.exceeded {
+		log.Printf("Function %s printed more than %d bytes and was stopped", functionID, maxOutputBytes)
+		return nil, ErrOutputTooLarge
+	}
+
 	if err != nil {
 		// Check if this was a timeout
 		if errors.Is(execCtx.Err(), context.DeadlineExceeded) {
@@ -211,8 +220,8 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 
 		// Process exited with non-zero status
 		log.Printf("Function %s failed after %v: %v\nStderr: %s",
-			functionID, elapsed, err, stderr.String())
-		return nil, fmt.Errorf("execution failed: %w\nStderr: %s", err, stderr.String())
+			functionID, elapsed, err, stderr.data.String())
+		return nil, fmt.Errorf("execution failed: %w\nStderr: %s", err, stderr.data.String())
 	}
 
 	log.Printf("Function %s completed in %v", functionID, elapsed)
@@ -221,9 +230,9 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 	// STEP 6: Parse JSON output
 	// -----------------------------------------------------------------
 	var result ExecutionResult
-	if err := json.Unmarshal(stdout.Bytes(), &result); err != nil {
+	if err := json.Unmarshal(stdout.data.Bytes(), &result); err != nil {
 		log.Printf("Failed to parse output for function %s: %v\nStdout: %s",
-			functionID, err, stdout.String())
+			functionID, err, stdout.data.String())
 		return nil, fmt.Errorf("failed to parse runtime output: %w", err)
 	}
 
