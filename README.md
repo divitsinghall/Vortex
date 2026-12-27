@@ -123,7 +123,7 @@ A single Docker image contains both the Go API and Rust runtime, enabling `os/ex
 
 ```dockerfile
 # Multi-stage build: Rust + Go → debian-slim
-FROM rust:1.83-bookworm AS rust-builder
+FROM rust:1.88.0-bookworm AS rust-builder
 FROM golang:1.22-bookworm AS go-builder
 FROM debian:bookworm-slim AS runtime
 COPY --from=rust-builder /vortex-runtime /usr/local/bin/
