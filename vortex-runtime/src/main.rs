@@ -18,7 +18,8 @@
 //!     "execution_time_ms": <number>
 //!   }
 //!
-//! Errors are written to stderr and exit code 1 is returned.
+//! If the script fails, the JSON also has an "error" field and the exit code is 0.
+//! If the runtime itself fails, the error goes to stderr and the exit code is 1.
 
 use std::env;
 use std::fs;
@@ -32,6 +33,8 @@ use vortex_runtime::{LogEntry, VortexWorker};
 #[derive(Serialize)]
 struct CliOutput {
     output: Option<serde_json::Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    error: Option<String>,
     logs: Vec<LogEntryOutput>,
     execution_time_ms: u64,
 }
@@ -147,11 +150,10 @@ async fn run() -> Result<()> {
     // The process exits after this function, which would cut off the publish thread
     worker.flush_logs().await;
 
-    let result = result.map_err(|e| anyhow!("Execution failed: {}", e))?;
-
     // Convert to CLI output format
     let output = CliOutput {
         output: result.output,
+        error: result.error,
         logs: result.logs.into_iter().map(LogEntryOutput::from).collect(),
         execution_time_ms: result.execution_time_ms,
     };

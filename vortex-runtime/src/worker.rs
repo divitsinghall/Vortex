@@ -31,21 +31,12 @@ const LOG_FLUSH_TIMEOUT: Duration = Duration::from_millis(500);
 pub struct ExecutionResult {
     /// The return value of the script (last expression result), if any
     pub output: Option<Value>,
+    /// Why the script failed, if it did
+    pub error: Option<String>,
     /// All captured log entries from console.log, console.error, etc.
     pub logs: Vec<LogEntry>,
     /// Total execution time in milliseconds
     pub execution_time_ms: u64,
-}
-
-impl ExecutionResult {
-    /// Create a new execution result
-    pub fn new(output: Option<Value>, logs: Vec<LogEntry>, execution_time_ms: u64) -> Self {
-        Self {
-            output,
-            logs,
-            execution_time_ms,
-        }
-    }
 }
 
 // Define our extension that registers custom ops
@@ -108,7 +99,7 @@ async fn publish_logs(
 /// #[tokio::main]
 /// async fn main() -> anyhow::Result<()> {
 ///     let mut worker = VortexWorker::new()?;
-///     let result = worker.run("console.log('Hello!'); 42").await?;
+///     let result = worker.run("console.log('Hello!'); 42").await;
 ///     println!("Output: {:?}", result.output);
 ///     println!("Logs: {:?}", result.logs);
 ///     Ok(())
@@ -233,41 +224,31 @@ impl VortexWorker {
         }
     }
 
-    /// Execute JavaScript code and return the result.
+    /// Runs the script and returns its output, logs and execution time.
     ///
-    /// This is the main entry point for running user code. It:
-    /// 1. Clears any previous logs
-    /// 2. Executes the provided JavaScript code
-    /// 3. Runs the event loop to completion (for async code)
-    /// 4. Collects and returns the result, logs, and timing
-    ///
-    /// # Arguments
-    ///
-    /// * `code` - The JavaScript code to execute
-    ///
-    /// # Returns
-    ///
-    /// An `ExecutionResult` containing the script's return value,
-    /// captured logs, and execution time.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if:
-    /// - The JavaScript code has a syntax error
-    /// - The script throws an uncaught exception
-    /// - The event loop encounters an error
-    pub async fn run(&mut self, code: &str) -> Result<ExecutionResult> {
-        // Clear previous logs
+    /// If the script fails, `error` is set and the logs so far are kept.
+    pub async fn run(&mut self, code: &str) -> ExecutionResult {
         self.log_storage.borrow_mut().clear();
-
         let start = Instant::now();
 
-        // Wrap user code to support:
-        // 1. Top-level await syntax
-        // 2. Multi-statement code blocks  
-        //
-        // Note: The async IIFE returns undefined unless code has explicit return.
-        // For expression return values, use "return <expression>" in your code.
+        let mut output = None;
+        let mut error = None;
+        match self.run_script(code).await {
+            Ok(value) => output = value,
+            Err(e) => error = Some(e.to_string()),
+        }
+
+        ExecutionResult {
+            output,
+            error,
+            logs: self.log_storage.borrow().clone(),
+            execution_time_ms: start.elapsed().as_millis() as u64,
+        }
+    }
+
+    /// Every error returned here was caused by the script, not by the runtime.
+    async fn run_script(&mut self, code: &str) -> Result<Option<Value>> {
+        // The async function allows top-level await and return
         let wrapped_code = format!(
             r#"
             (async () => {{
@@ -276,18 +257,10 @@ impl VortexWorker {
             "#
         );
 
-        // Execute the script - this returns a Promise
         let promise = self
             .runtime
-            .execute_script("[vortex:user_script]", wrapped_code)
-            .map_err(|e| anyhow!("Script execution failed: {}", e))?;
-
-        // Resolve the promise by running the event loop
-        let resolved = self
-            .runtime
-            .resolve_value(promise)
-            .await
-            .map_err(|e| anyhow!("Event loop error: {}", e))?;
+            .execute_script("[vortex:user_script]", wrapped_code)?;
+        let resolved = self.runtime.resolve_value(promise).await?;
 
         // Try to get the result value
         let output = {
@@ -308,15 +281,9 @@ impl VortexWorker {
         // The script may have started timers that it did not await
         self.runtime
             .run_event_loop(PollEventLoopOptions::default())
-            .await
-            .map_err(|e| anyhow!("Event loop error: {}", e))?;
+            .await?;
 
-        let execution_time_ms = start.elapsed().as_millis() as u64;
-
-        // Collect logs
-        let logs = self.log_storage.borrow().clone();
-
-        Ok(ExecutionResult::new(output, logs, execution_time_ms))
+        Ok(output)
     }
 }
 
@@ -384,7 +351,7 @@ mod tests {
         run_with_v8(|| async {
             let mut worker = VortexWorker::new().unwrap();
             // Use explicit return since async IIFE requires it
-            let result = worker.run("return 1 + 1").await.unwrap();
+            let result = worker.run("return 1 + 1").await;
             assert_eq!(result.output, Some(serde_json::json!(2)));
         });
     }
@@ -393,7 +360,7 @@ mod tests {
     fn test_deno_global_is_hidden() {
         run_with_v8(|| async {
             let mut worker = VortexWorker::new().unwrap();
-            let result = worker.run("return typeof Deno").await.unwrap();
+            let result = worker.run("return typeof Deno").await;
             assert_eq!(result.output, Some(serde_json::json!("undefined")));
         });
     }
@@ -402,7 +369,7 @@ mod tests {
     fn test_console_log_capture() {
         run_with_v8(|| async {
             let mut worker = VortexWorker::new().unwrap();
-            let result = worker.run("console.log('hello world')").await.unwrap();
+            let result = worker.run("console.log('hello world')").await;
             assert_eq!(result.logs.len(), 1);
             assert_eq!(result.logs[0].message, "hello world");
         });
@@ -417,7 +384,7 @@ mod tests {
                 console.log('second');
                 console.log('third');
             "#;
-            let result = worker.run(code).await.unwrap();
+            let result = worker.run(code).await;
             assert_eq!(result.logs.len(), 3);
             assert_eq!(result.logs[0].message, "first");
             assert_eq!(result.logs[1].message, "second");
@@ -436,7 +403,7 @@ mod tests {
                 console.log('end');
                 return 'done';
             "#;
-            let result = worker.run(code).await.unwrap();
+            let result = worker.run(code).await;
             assert_eq!(result.logs.len(), 2);
             assert_eq!(result.logs[0].message, "start");
             assert_eq!(result.logs[1].message, "end");
@@ -453,7 +420,7 @@ mod tests {
                 clearTimeout(id);
                 await new Promise(resolve => setTimeout(resolve, 40));
             "#;
-            let result = worker.run(code).await.unwrap();
+            let result = worker.run(code).await;
             assert_eq!(result.logs.len(), 0);
         });
     }
@@ -471,7 +438,7 @@ mod tests {
                 await new Promise(resolve => setTimeout(resolve, 100));
                 return ticks;
             "#;
-            let result = worker.run(code).await.unwrap();
+            let result = worker.run(code).await;
             assert_eq!(result.output, Some(serde_json::json!(3)));
         });
     }
@@ -487,7 +454,7 @@ mod tests {
                 clearInterval(id);
                 return ticks;
             "#;
-            let result = worker.run(code).await.unwrap();
+            let result = worker.run(code).await;
             assert_eq!(result.output, Some(serde_json::json!(0)));
         });
     }
@@ -497,7 +464,7 @@ mod tests {
         run_with_v8(|| async {
             let mut worker = VortexWorker::new().unwrap();
             let code = "setTimeout(() => console.log('x'), 20); return 1";
-            let result = worker.run(code).await.unwrap();
+            let result = worker.run(code).await;
             assert_eq!(result.output, Some(serde_json::json!(1)));
             assert_eq!(result.logs.len(), 1);
             assert_eq!(result.logs[0].message, "x");
@@ -509,7 +476,7 @@ mod tests {
         run_with_v8(|| async {
             let mut worker = VortexWorker::new().unwrap();
             let code = "const id = setTimeout(() => {}, 2000); clearTimeout(id); return 1";
-            let result = worker.run(code).await.unwrap();
+            let result = worker.run(code).await;
             assert_eq!(result.output, Some(serde_json::json!(1)));
             assert!(result.execution_time_ms < 1000);
         });
@@ -525,7 +492,7 @@ mod tests {
                 setTimeout(() => clearTimeout(other), 10);
                 setTimeout(() => console.log('last'), 60);
             "#;
-            let result = worker.run(code).await.unwrap();
+            let result = worker.run(code).await;
             assert_eq!(result.logs.len(), 1);
             assert!(result.execution_time_ms < 1000);
         });
@@ -542,7 +509,7 @@ mod tests {
                 console.error('d', { e: 1 });
                 console.debug('f');
             "#;
-            let result = worker.run(code).await.unwrap();
+            let result = worker.run(code).await;
             let mut logs = Vec::new();
             for entry in &result.logs {
                 logs.push(format!("{}: {}", entry.level, entry.message));

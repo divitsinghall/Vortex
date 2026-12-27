@@ -25,6 +25,7 @@ import (
 // This matches the JSON structure output by vortex-runtime.
 type ExecutionResult struct {
 	Output          interface{} `json:"output"`
+	Error           string      `json:"error"`
 	Logs            []LogEntry  `json:"logs"`
 	ExecutionTimeMs uint64      `json:"execution_time_ms"`
 }
@@ -243,6 +244,10 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 		log.Printf("Failed to parse output for function %s: %v\nStdout: %s",
 			functionID, err, stdout.String())
 		return nil, fmt.Errorf("failed to parse runtime output: %w", err)
+	}
+
+	if result.Error != "" {
+		return nil, fmt.Errorf("execution failed: %s", result.Error)
 	}
 
 	return &result, nil
