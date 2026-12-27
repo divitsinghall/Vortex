@@ -5,7 +5,6 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -27,12 +26,12 @@ func TestExecuteReturnsScriptErrors(t *testing.T) {
 		`echo '{"output":null,"error":"Error: boom","logs":[],"execution_time_ms":1}'`)
 
 	r := NewProcessRunner(ProcessRunnerConfig{BinaryPath: fakeRuntime})
-	_, err := r.Execute(context.Background(), "script-error-test", "throw new Error('boom')")
-	if err == nil {
-		t.Fatal("expected an error, got nil")
+	result, err := r.Execute(context.Background(), "script-error-test", "throw new Error('boom')")
+	if err != nil {
+		t.Fatal(err)
 	}
-	if !strings.Contains(err.Error(), "Error: boom") {
-		t.Fatalf("error does not contain the script error: %v", err)
+	if result.Error != "Error: boom" {
+		t.Fatalf("error is %q, want the script error", result.Error)
 	}
 }
 

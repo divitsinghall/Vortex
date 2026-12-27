@@ -2,6 +2,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"log"
@@ -11,17 +12,30 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/vortex/vortex-api/internal/runner"
-	"github.com/vortex/vortex-api/internal/store"
 )
+
+// FunctionStore saves and loads function code.
+type FunctionStore interface {
+	SaveFunction(ctx context.Context, functionID, code string) error
+	GetFunction(ctx context.Context, functionID string) (string, error)
+	FunctionExists(ctx context.Context, functionID string) (bool, error)
+}
+
+// FunctionRunner runs function code.
+type FunctionRunner interface {
+	Execute(ctx context.Context, functionID, code string) (*runner.ExecutionResult, error)
+	CurrentWorkers() int
+	MaxWorkers() int
+}
 
 // Handler holds dependencies for the API handlers.
 type Handler struct {
-	Store  *store.BlobStore
-	Runner *runner.ProcessRunner
+	Store  FunctionStore
+	Runner FunctionRunner
 }
 
 // NewHandler creates a new Handler with the given dependencies.
-func NewHandler(s *store.BlobStore, r *runner.ProcessRunner) *Handler {
+func NewHandler(s FunctionStore, r FunctionRunner) *Handler {
 	return &Handler{
 		Store:  s,
 		Runner: r,
@@ -131,7 +145,24 @@ func (h *Handler) HandleExecute(w http.ResponseWriter, r *http.Request) {
 			WriteError(w, http.StatusGatewayTimeout, "Function execution timed out", err)
 			return
 		}
+		if errors.Is(err, runner.ErrOutputTooLarge) {
+			WriteError(w, http.StatusUnprocessableEntity, "Function output is too large", err)
+			return
+		}
 		WriteError(w, http.StatusInternalServerError, "Execution failed", err)
+		return
+	}
+
+	if result.Error != "" {
+		WriteJSON(w, http.StatusUnprocessableEntity, ScriptErrorResponse{
+			ErrorResponse: ErrorResponse{
+				Error:   http.StatusText(http.StatusUnprocessableEntity),
+				Message: result.Error,
+			},
+			Logs:            result.Logs,
+			ExecutionTimeMs: result.ExecutionTimeMs,
+		})
+		log.Printf("Function %s failed with a script error", functionID)
 		return
 	}
 

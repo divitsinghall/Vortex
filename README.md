@@ -441,6 +441,21 @@ curl -X POST http://localhost:8080/execute/a1b2c3d4-e5f6-7890-abcd-ef1234567890
 }
 ```
 
+If the function throws, the status is `422` and the response has the error and the logs so far:
+
+```json
+{
+  "error": "Unprocessable Entity",
+  "message": "Error: boom\n    at [vortex:user_script]:2:7",
+  "logs": [
+    { "level": "log", "message": "Hello!", "timestamp": "..." }
+  ],
+  "execution_time_ms": 3
+}
+```
+
+Other errors: `404` unknown function, `422` too much output, `503` all workers busy, `504` timeout.
+
 ### `GET /health`
 
 Health check endpoint.

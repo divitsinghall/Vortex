@@ -4,12 +4,21 @@ import (
 	"encoding/json"
 	"log"
 	"net/http"
+
+	"github.com/vortex/vortex-api/internal/runner"
 )
 
 // ErrorResponse is a structured error response for the API.
 type ErrorResponse struct {
 	Error   string `json:"error"`
 	Message string `json:"message,omitempty"`
+}
+
+// ScriptErrorResponse is returned when the function itself failed.
+type ScriptErrorResponse struct {
+	ErrorResponse
+	Logs            []runner.LogEntry `json:"logs"`
+	ExecutionTimeMs uint64            `json:"execution_time_ms"`
 }
 
 // WriteJSON writes a JSON response with the given status code.
