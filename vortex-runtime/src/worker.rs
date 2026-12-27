@@ -667,4 +667,31 @@ mod tests {
             );
         });
     }
+
+    #[test]
+    fn test_timers_pass_extra_arguments() {
+        run_with_v8(|| async {
+            let mut worker = VortexWorker::new().unwrap();
+            let code = r#"
+                setTimeout((...args) => console.log('timeout', ...args), 1, 'a', 2);
+                setTimeout((...args) => console.log('none', args.length), 10);
+                let ticks = 0;
+                const id = setInterval((...args) => {
+                    console.log('interval', ...args);
+                    ticks++;
+                    if (ticks === 2) clearInterval(id);
+                }, 30, 'b', 3);
+            "#;
+            let result = worker.run(code).await;
+            assert_eq!(result.error, None);
+            let mut messages = Vec::new();
+            for entry in &result.logs {
+                messages.push(entry.message.as_str());
+            }
+            assert_eq!(
+                messages,
+                vec!["timeout a 2", "none 0", "interval b 3", "interval b 3"]
+            );
+        });
+    }
 }

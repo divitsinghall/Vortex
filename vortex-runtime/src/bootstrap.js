@@ -73,23 +73,23 @@ function sleep(id, delay) {
     return promise;
 }
 
-async function runTimeout(id, callback, delay) {
+async function runTimeout(id, callback, delay, args) {
     await sleep(id, delay);
 
     // The timer may have been cleared during the sleep
     if (activeTimers.has(id)) {
         activeTimers.delete(id);
         if (typeof callback === 'function') {
-            callback();
+            callback(...args);
         }
     }
 }
 
-async function runInterval(id, callback, delay) {
+async function runInterval(id, callback, delay, args) {
     await sleep(id, delay);
     while (activeTimers.has(id)) {
         if (typeof callback === 'function') {
-            callback();
+            callback(...args);
         }
 
         // The callback may have cleared its own interval
@@ -107,15 +107,15 @@ function clearTimer(id) {
     }
 }
 
-globalThis.setTimeout = (callback, delay = 0) => {
+globalThis.setTimeout = (callback, delay = 0, ...args) => {
     const id = ++nextTimerId;
-    runTimeout(id, callback, delay);
+    runTimeout(id, callback, delay, args);
     return id;
 };
 
-globalThis.setInterval = (callback, delay = 0) => {
+globalThis.setInterval = (callback, delay = 0, ...args) => {
     const id = ++nextTimerId;
-    runInterval(id, callback, delay);
+    runInterval(id, callback, delay, args);
     return id;
 };
 
