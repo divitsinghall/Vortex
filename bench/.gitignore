@@ -1,0 +1,5 @@
+# Short test runs
+smoke/
+# Scratch output of run.sh
+results/compose.log
+results/k6.log

@@ -1,0 +1,53 @@
+# The stack that run.sh measures. No ports are published, so it cannot clash with
+# services on the host.
+name: vortex-bench
+
+services:
+  api:
+    image: vortex-bench:${BENCH_VERSION:?set by run.sh}
+    environment:
+      REDIS_ADDR: redis:6379
+      MINIO_ENDPOINT: minio:9000
+      MINIO_ACCESS_KEY: minioadmin
+      MINIO_SECRET_KEY: minioadmin
+      MINIO_BUCKET: vortex-functions
+    depends_on:
+      minio:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://localhost:8080/health"]
+      # Checked often at the start, then rarely, so it does not disturb a measurement
+      start_period: 60s
+      start_interval: 500ms
+      interval: 5m
+
+  minio:
+    # Same image as the main docker-compose.yml. The API creates the bucket.
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
+    environment:
+      MINIO_ROOT_USER: minioadmin
+      MINIO_ROOT_PASSWORD: minioadmin
+    command: server /data
+    volumes:
+      - /data
+    healthcheck:
+      test: ["CMD", "mc", "ready", "local"]
+      start_period: 60s
+      start_interval: 500ms
+      interval: 5m
+
+  redis:
+    # Same version as the main docker-compose.yml
+    image: redis:8.4.0-alpine@sha256:4eec4565e45aa0b3966554c866bc73211e281b0b3d89fe9a33c982e6faca809d
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      start_period: 60s
+      start_interval: 500ms
+      interval: 5m
+
+networks:
+  default:
+    # No access to the internet or to the host's own Redis
+    internal: true
