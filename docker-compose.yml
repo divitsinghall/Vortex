@@ -104,7 +104,8 @@ services:
   # S3-compatible object storage for function code
 
   minio:
-    image: minio/minio:latest
+    # Community fork, because the official MinIO images were withdrawn
+    image: pgsty/minio:RELEASE.2026-08-04T00-00-00Z@sha256:b6bfe7239bfc83fb90d31612d9704d86039dd714f7904b3f1ad68f211e602372
     container_name: vortex-minio
     ports:
       - "9000:9000" # S3 API
@@ -131,7 +132,7 @@ services:
   # One-time init container that creates the vortex-functions bucket
 
   createbucket:
-    image: minio/mc:latest
+    image: pgsty/mc:RELEASE.2026-08-04T00-00-00Z@sha256:b57234d21057175b6c3358509733128e35da330094aaacf37bf33348b11d1f92
     container_name: vortex-createbucket
     depends_on:
       minio:
