@@ -139,10 +139,12 @@ async fn run() -> Result<()> {
     let mut worker = VortexWorker::new_with_redis(redis_client, cli_args.function_id)
         .map_err(|e| anyhow!("Failed to initialize runtime: {}", e))?;
 
-    let result = worker
-        .run(&code)
-        .await
-        .map_err(|e| anyhow!("Execution failed: {}", e))?;
+    let result = worker.run(&code).await;
+
+    // The process exits after this function, which would cut off the publish task
+    worker.flush_logs().await;
+
+    let result = result.map_err(|e| anyhow!("Execution failed: {}", e))?;
 
     // Convert to CLI output format
     let output = CliOutput {

@@ -10,16 +10,20 @@
 
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use anyhow::{anyhow, Result};
 use deno_core::{extension, v8, JsRuntime, RuntimeOptions};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::mpsc;
+use tokio::task::JoinHandle as TaskHandle;
 
 use crate::bootstrap::BOOTSTRAP_JS;
 use crate::ops::{op_get_time_ms, op_log, op_sleep, LogEntry, LogStorage, RedisPublisher, RedisPublisherState};
+
+/// Longest time to wait for the last logs to reach Redis.
+const LOG_FLUSH_TIMEOUT: Duration = Duration::from_millis(500);
 
 /// Result of executing a JavaScript script in the Vortex runtime.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -88,6 +92,10 @@ pub struct VortexWorker {
     runtime: JsRuntime,
     /// Shared storage for capturing console.log output
     log_storage: LogStorage,
+    /// Sends logs to the publish task, if Redis is configured
+    redis_pub: RedisPublisherState,
+    /// Background task that publishes logs to Redis
+    publish_task: Option<TaskHandle<()>>,
 }
 
 impl VortexWorker {
@@ -130,6 +138,7 @@ impl VortexWorker {
         
         // Create Redis publisher state (initially None)
         let redis_pub_state: RedisPublisherState = Rc::new(RefCell::new(None));
+        let mut publish_task = None;
 
         // If Redis client and function ID are provided, set up the publisher
         if let (Some(client), Some(func_id)) = (redis_client, function_id) {
@@ -141,7 +150,7 @@ impl VortexWorker {
             // Spawn a background task to publish messages to Redis
             // This runs independently of the V8 event loop
             let channel = format!("logs:{}", func_id);
-            tokio::spawn(async move {
+            publish_task = Some(tokio::spawn(async move {
                 // Get async connection to Redis
                 match client.get_multiplexed_async_connection().await {
                     Ok(mut conn) => {
@@ -165,7 +174,7 @@ impl VortexWorker {
                         while rx.recv().await.is_some() {}
                     }
                 }
-            });
+            }));
         }
 
         // Build the runtime with our extension
@@ -174,7 +183,7 @@ impl VortexWorker {
         let runtime = JsRuntime::new(RuntimeOptions {
             extensions: vec![vortex_runtime::init_ops(
                 log_storage.clone(),
-                redis_pub_state,
+                redis_pub_state.clone(),
             )],
             ..Default::default()
         });
@@ -182,6 +191,8 @@ impl VortexWorker {
         let mut worker = Self {
             runtime,
             log_storage,
+            redis_pub: redis_pub_state,
+            publish_task,
         };
 
         // Execute bootstrap code to set up the environment
@@ -196,6 +207,20 @@ impl VortexWorker {
             .execute_script("[vortex:bootstrap]", BOOTSTRAP_JS)
             .map_err(|e| anyhow!("Bootstrap failed: {}", e))?;
         Ok(())
+    }
+
+    /// Wait until the logs sent so far are published to Redis.
+    ///
+    /// Call this once, after the last script, because it stops publishing.
+    pub async fn flush_logs(&mut self) {
+        // Dropping the sender closes the channel, which lets the publish task finish
+        self.redis_pub.borrow_mut().take();
+
+        if let Some(task) = self.publish_task.take() {
+            if tokio::time::timeout(LOG_FLUSH_TIMEOUT, task).await.is_err() {
+                eprintln!("Redis was too slow, some live logs were not sent");
+            }
+        }
     }
 
     /// Execute JavaScript code and return the result.
