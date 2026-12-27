@@ -1,4 +1,5 @@
-use std::process::{Command, Output};
+use std::io::Write;
+use std::process::{Command, Output, Stdio};
 
 fn run_script(name: &str, code: &str) -> Output {
     run_script_with_flags(name, code, &[])
@@ -176,4 +177,20 @@ fn error_lines_match_the_user_file() {
         // The function that wraps the script must not show up as an extra line
         assert_eq!(error.matches("[vortex:user_script]").count(), 1, "{name}: {error}");
     }
+}
+
+#[test]
+fn code_can_be_read_from_stdin() {
+    let mut child = Command::new(env!("CARGO_BIN_EXE_vortex-runtime"))
+        .arg("-")
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    // take() closes stdin after the write, which tells the runtime the code is complete
+    child.stdin.take().unwrap().write_all(b"return 'from stdin';").unwrap();
+
+    let output = child.wait_with_output().unwrap();
+    assert_eq!(output.status.code(), Some(0));
+    assert_eq!(parse_stdout(&output)["output"], "from stdin");
 }

@@ -7,6 +7,8 @@
 //! Usage:
 //!   vortex-runtime <path-to-js-file> [options]
 //!
+//! Use - as the path to read the code from stdin.
+//!
 //! Options:
 //!   --redis-url <url>    Redis URL for real-time log streaming (e.g., redis://localhost:6379)
 //!   --function-id <id>   Function ID for Redis channel name (logs:<function_id>)
@@ -25,6 +27,7 @@
 
 use std::env;
 use std::fs;
+use std::io;
 use std::process;
 
 use anyhow::{anyhow, Result};
@@ -88,7 +91,8 @@ fn parse_args() -> Result<CliArgs> {
     if args.len() < 2 {
         return Err(anyhow!(
             "Usage: {} <path-to-js-file> [options]\n\n\
-             Executes JavaScript from a file and outputs JSON result to stdout.\n\n\
+             Executes JavaScript from a file, or from stdin if the path is -,\n\
+             and outputs JSON result to stdout.\n\n\
              Options:\n  \
                --redis-url <url>    Redis URL for real-time log streaming\n  \
                --function-id <id>   Function ID for Redis channel name\n  \
@@ -169,9 +173,12 @@ async fn run() -> Result<()> {
     // Parse command line arguments
     let cli_args = parse_args()?;
 
-    // Read JavaScript code from file
-    let code = fs::read_to_string(&cli_args.file_path)
-        .map_err(|e| anyhow!("Failed to read file '{}': {}", cli_args.file_path, e))?;
+    let code = if cli_args.file_path == "-" {
+        io::read_to_string(io::stdin()).map_err(|e| anyhow!("Failed to read stdin: {}", e))?
+    } else {
+        fs::read_to_string(&cli_args.file_path)
+            .map_err(|e| anyhow!("Failed to read file '{}': {}", cli_args.file_path, e))?
+    };
 
     // Create Redis client if URL is provided
     let redis_client = if let Some(ref url) = cli_args.redis_url {

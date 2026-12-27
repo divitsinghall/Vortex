@@ -5,7 +5,7 @@
 //
 //   - Worker Pool: Limits concurrent executions using a buffered channel
 //   - Process Timeout: Prevents zombie processes via context cancellation
-//   - Resource Cleanup: Ensures temp files and processes are cleaned up
+//   - Resource Cleanup: Ensures processes are cleaned up
 package runner
 
 import (
@@ -15,9 +15,8 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"os"
 	"os/exec"
-	"path/filepath"
+	"strings"
 	"time"
 )
 
@@ -110,12 +109,10 @@ func NewProcessRunner(cfg ProcessRunnerConfig) *ProcessRunner {
 // # Process Flow
 //
 //  1. Acquire semaphore slot (non-blocking) - returns 503 if full
-//  2. Write code to temporary file
-//  3. Spawn Rust binary with timeout context
-//  4. Capture stdout/stderr
-//  5. Parse JSON output
-//  6. Clean up temp file (deferred)
-//  7. Release semaphore slot (deferred)
+//  2. Spawn Rust binary with timeout context
+//  3. Send the code over stdin and capture stdout/stderr
+//  4. Parse JSON output
+//  5. Release semaphore slot (deferred)
 //
 // # The Context Timeout Pattern (Zombie Prevention)
 //
@@ -151,25 +148,6 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 	}
 
 	// -----------------------------------------------------------------
-	// STEP 2: Create temporary file for the JavaScript code
-	// -----------------------------------------------------------------
-	// We write to a temp file because the Rust binary expects a file path.
-	// Using os.CreateTemp ensures unique filenames even under concurrency.
-	tempDir := os.TempDir()
-	tempFile := filepath.Join(tempDir, fmt.Sprintf("vortex-%s.js", functionID))
-
-	if err := os.WriteFile(tempFile, []byte(code), 0644); err != nil {
-		return nil, fmt.Errorf("failed to write temp file: %w", err)
-	}
-
-	// CRITICAL: Always clean up the temp file, even if execution fails
-	defer func() {
-		if err := os.Remove(tempFile); err != nil {
-			log.Printf("Warning: failed to remove temp file %s: %v", tempFile, err)
-		}
-	}()
-
-	// -----------------------------------------------------------------
 	// STEP 3: Set up execution timeout (Zombie Prevention)
 	// -----------------------------------------------------------------
 	// This is the critical pattern for preventing zombie processes.
@@ -196,11 +174,14 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 	//
 	// If Redis URL is configured, pass --redis-url and --function-id flags
 	// to enable real-time log streaming via Redis Pub/Sub.
-	args := []string{tempFile}
+	args := []string{"-"} // read the code from stdin
 	if r.redisURL != "" {
 		args = append(args, "--redis-url", r.redisURL, "--function-id", functionID)
 	}
 	cmd := exec.CommandContext(execCtx, r.binaryPath, args...)
+
+	// Not a temp file, because parallel calls to one function would share it
+	cmd.Stdin = strings.NewReader(code)
 
 	var stdout, stderr bytes.Buffer
 	cmd.Stdout = &stdout

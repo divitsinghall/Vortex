@@ -50,10 +50,7 @@ RUN groupadd -r vortex && useradd -r -g vortex vortex
 COPY --from=rust-builder /build/target/release/vortex-runtime /usr/local/bin/vortex-runtime
 COPY --from=go-builder /build/vortex-api /usr/local/bin/vortex-api
 
-RUN mkdir -p /tmp/vortex && chown vortex:vortex /tmp/vortex
-
 ENV VORTEX_RUNTIME_PATH=/usr/local/bin/vortex-runtime
-ENV TMPDIR=/tmp/vortex
 
 USER vortex
 
