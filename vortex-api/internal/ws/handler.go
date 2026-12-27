@@ -10,6 +10,7 @@ import (
 	"context"
 	"log"
 	"net/http"
+	"slices"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/gorilla/websocket"
@@ -25,14 +26,18 @@ type Handler struct {
 }
 
 // NewHandler creates a new WebSocket handler with the given Redis client.
-func NewHandler(redisClient *redis.Client) *Handler {
+// Only websites in allowedOrigins can connect from a browser.
+func NewHandler(redisClient *redis.Client, allowedOrigins []string) *Handler {
 	return &Handler{
 		Redis: redisClient,
 		Upgrader: websocket.Upgrader{
-			// Allow all origins for development
-			// TODO: Restrict to specific origins in production
 			CheckOrigin: func(r *http.Request) bool {
-				return true
+				origin := r.Header.Get("Origin")
+				// Browsers always send an origin, so this is another kind of client
+				if origin == "" {
+					return true
+				}
+				return slices.Contains(allowedOrigins, origin)
 			},
 			// Buffer sizes for reading/writing
 			ReadBufferSize:  1024,

@@ -400,6 +400,7 @@ npm run dev
 | `MINIO_ACCESS_KEY` | `minioadmin` | MinIO access key |
 | `MINIO_SECRET_KEY` | `minioadmin` | MinIO secret key |
 | `VORTEX_RUNTIME_PATH` | Auto-detected | Path to Rust binary |
+| `VORTEX_ALLOWED_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Websites that may open a log stream, separated by commas |
 
 ---
 

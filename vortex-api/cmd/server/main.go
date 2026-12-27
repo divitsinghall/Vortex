@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -36,8 +37,9 @@ func main() {
 	redisURL := "redis://" + redisAddr
 
 	cfg := Config{
-		ServerAddr: ":8080",
-		RedisAddr:  redisAddr,
+		ServerAddr:     ":8080",
+		RedisAddr:      redisAddr,
+		AllowedOrigins: splitList(getEnv("VORTEX_ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000")),
 		MinIO: store.BlobStoreConfig{
 			Endpoint:        getEnv("MINIO_ENDPOINT", "localhost:9000"),
 			AccessKeyID:     getEnv("MINIO_ACCESS_KEY", "minioadmin"),
@@ -89,22 +91,9 @@ func main() {
 	}
 
 	// Initialize WebSocket handler for real-time log streaming
-	wsHandler := ws.NewHandler(redisClient)
+	wsHandler := ws.NewHandler(redisClient, cfg.AllowedOrigins)
 
-	// Set up router with middleware
-	r := chi.NewRouter()
-
-	// Chi middleware stack
-	r.Use(middleware.RequestID)
-	r.Use(middleware.RealIP)
-	r.Use(middleware.Logger)    // Logs all requests
-	r.Use(middleware.Recoverer) // Recovers from panics
-	r.Use(middleware.Timeout(30 * time.Second))
-
-	// Register API routes
-	handler.RegisterRoutes(r)
-	// Register WebSocket routes
-	wsHandler.RegisterRoutes(r)
+	r := newRouter(handler, wsHandler, 30*time.Second)
 
 	// Create HTTP server
 	server := &http.Server{
@@ -145,12 +134,31 @@ func main() {
 	log.Println("Server stopped")
 }
 
+// newRouter connects the routes and middleware.
+func newRouter(handler *api.Handler, wsHandler *ws.Handler, restTimeout time.Duration) http.Handler {
+	r := chi.NewRouter()
+
+	r.Use(middleware.RequestID)
+	r.Use(middleware.RealIP)
+	r.Use(middleware.Logger)    // Logs all requests
+	r.Use(middleware.Recoverer) // Recovers from panics
+
+	// Only the REST routes, because a log stream stays open for as long as the client wants
+	r.Group(func(r chi.Router) {
+		r.Use(middleware.Timeout(restTimeout))
+		handler.RegisterRoutes(r)
+	})
+	wsHandler.RegisterRoutes(r)
+	return r
+}
+
 // Config holds all configuration for the server.
 type Config struct {
-	ServerAddr string
-	RedisAddr  string // Redis address for pub/sub log streaming
-	MinIO      store.BlobStoreConfig
-	Runner     runner.ProcessRunnerConfig
+	ServerAddr     string
+	RedisAddr      string   // Redis address for pub/sub log streaming
+	AllowedOrigins []string // websites that may open a log stream
+	MinIO          store.BlobStoreConfig
+	Runner         runner.ProcessRunnerConfig
 }
 
 // getEnv returns an environment variable or a default value.
@@ -159,6 +167,15 @@ func getEnv(key, defaultValue string) string {
 		return value
 	}
 	return defaultValue
+}
+
+// splitList splits a comma-separated value and ignores spaces around the items.
+func splitList(value string) []string {
+	var items []string
+	for _, item := range strings.Split(value, ",") {
+		items = append(items, strings.TrimSpace(item))
+	}
+	return items
 }
 
 // getRuntimePath finds the vortex-runtime binary.
