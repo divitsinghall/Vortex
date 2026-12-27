@@ -280,43 +280,9 @@ Each call runs in its own process with its own V8 isolate. A crash or a memory l
 
 All calls run inside the one backend container, so they share its file system, network and memory limit.
 
-### The "TCP in Snapshot" Problem
+### Snapshot and Base Image
 
-V8 Heap Snapshots serialize the entire JavaScript heap state at build time. However, **OS resources like TCP connections cannot be serialized**:
-
-```rust
-// ❌ This panics when restoring the snapshot:
-// "Cannot serialize external object: TcpStream"
-let redis_client = connect_to_redis();
-let snapshot = create_snapshot_with(redis_client);
-
-// ✅ Solution: Initialize connections AFTER snapshot load
-let runtime = restore_from_snapshot();
-runtime.inject_redis_client(connect_to_redis()); // Post-load injection
-```
-
-We solved this by:
-1. Creating snapshots with only serializable JavaScript context
-2. Injecting Redis publishers via Rust ops after runtime initialization
-3. Using `op_log` to bridge JS `console.log` to Rust's Redis client
-
-### GLIBC Compatibility
-
-The Rust runtime links against V8, which is compiled with glibc. Alpine Linux uses musl libc, causing:
-
-```
-Error: /lib/ld-musl-x86_64.so.1: Symbol not found: __cxa_thread_atexit_impl
-```
-
-**Solution**: Use `debian:bookworm-slim` as the base image. It provides glibc compatibility while remaining reasonably small (~80MB).
-
-```dockerfile
-# ❌ Alpine: musl libc - V8 crashes
-FROM alpine:latest
-
-# ✅ Debian Slim: glibc - V8 works
-FROM debian:bookworm-slim
-```
+The snapshot contains only the JavaScript setup code. The runtime connects to Redis after the snapshot loads. The backend image uses Debian and not Alpine, because the V8 library needs glibc.
 
 ---
 
