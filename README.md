@@ -90,8 +90,6 @@ let runtime = JsRuntime::new(RuntimeOptions {
 });
 ```
 
-Startup time: TODO: measure
-
 ### 🔒 Sandboxing
 
 Each function executes in an isolated V8 context via `deno_core`. Memory is completely separated between invocations:
