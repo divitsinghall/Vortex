@@ -29,6 +29,14 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+    # Room for 10 calls at once: 1.3 GB was measured with 10 full V8 heaps, and the API
+    # needs up to 0.5 GB for 10 large outputs. Typed arrays are outside the V8 heap, so
+    # only this limit stops them. Equal values turn swap off.
+    mem_limit: 2g
+    memswap_limit: 2g
+    # V8 starts one thread per CPU, at most 16, so a call has up to 18 threads.
+    # 10 calls need 180, and the rest is for the API and the health check.
+    pids_limit: 256
     restart: unless-stopped
     networks:
       - vortex-network

@@ -112,7 +112,7 @@ func (h *Handler) HandleDeploy(w http.ResponseWriter, r *http.Request) {
 
 // ExecuteResponse is the response body for POST /execute/{functionID}.
 type ExecuteResponse struct {
-	Output          interface{}       `json:"output"`
+	Output          json.RawMessage   `json:"output"`
 	Logs            []runner.LogEntry `json:"logs"`
 	ExecutionTimeMs uint64            `json:"execution_time_ms"`
 }

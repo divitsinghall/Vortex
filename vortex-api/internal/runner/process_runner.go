@@ -14,10 +14,11 @@ import (
 
 // ExecutionResult is the JSON that vortex-runtime prints.
 type ExecutionResult struct {
-	Output          interface{} `json:"output"`
-	Error           string      `json:"error"` // set when the script failed
-	Logs            []LogEntry  `json:"logs"`
-	ExecutionTimeMs uint64      `json:"execution_time_ms"`
+	// Kept as text, because a decoded list of numbers takes about 30 times more memory
+	Output          json.RawMessage `json:"output"`
+	Error           string          `json:"error"` // set when the script failed
+	Logs            []LogEntry      `json:"logs"`
+	ExecutionTimeMs uint64          `json:"execution_time_ms"`
 }
 
 // LogEntry is one line of console output.

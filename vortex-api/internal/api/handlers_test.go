@@ -89,7 +89,7 @@ func TestDeployStatus(t *testing.T) {
 
 func TestExecuteStatus(t *testing.T) {
 	missingID := "00000000-0000-4000-8000-000000000000"
-	success := &runner.ExecutionResult{Output: 1}
+	success := &runner.ExecutionResult{Output: json.RawMessage("1")}
 	tests := []struct {
 		name   string
 		id     string

@@ -160,6 +160,10 @@ fn parse_args() -> Result<CliArgs> {
 // deno_core only supports a single-threaded Tokio runtime
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
+    // When the container is out of memory, Linux then stops this process and not the API.
+    // Other systems do not have this file, so an error is ignored.
+    let _ = fs::write("/proc/self/oom_score_adj", "1000");
+
     // This optimization removes the check that lets V8 stop some endless loops
     V8::set_flags_from_string("--no-turboshaft-loop-unrolling");
 
