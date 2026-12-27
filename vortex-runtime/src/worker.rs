@@ -282,52 +282,115 @@ impl VortexWorker {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::future::Future;
+    use std::sync::mpsc::{channel, Sender};
+    use std::sync::OnceLock;
+    use std::thread::{self, JoinHandle};
 
-    #[tokio::test]
-    async fn test_basic_execution() {
-        let mut worker = VortexWorker::new().unwrap();
-        // Use explicit return since async IIFE requires it
-        let result = worker.run("return 1 + 1").await.unwrap();
-        assert_eq!(result.output, Some(serde_json::json!(2)));
+    struct TestJob {
+        body: Box<dyn FnOnce() + Send>,
+        reply: Sender<JoinHandle<()>>,
     }
 
-    #[tokio::test]
-    async fn test_console_log_capture() {
-        let mut worker = VortexWorker::new().unwrap();
-        let result = worker.run("console.log('hello world')").await.unwrap();
-        assert_eq!(result.logs.len(), 1);
-        assert_eq!(result.logs[0].message, "hello world");
+    static V8_PARENT: OnceLock<Sender<TestJob>> = OnceLock::new();
+
+    // On x86 CPUs with memory protection keys, V8 crashes on any thread that
+    // does not descend from the thread that started it.
+    fn start_v8_parent() -> Sender<TestJob> {
+        let (jobs, inbox) = channel::<TestJob>();
+        thread::spawn(move || {
+            JsRuntime::init_platform(None, false);
+            for job in inbox {
+                let handle = thread::spawn(job.body);
+                job.reply.send(handle).unwrap();
+            }
+        });
+        jobs
     }
 
-    #[tokio::test]
-    async fn test_multiple_logs() {
-        let mut worker = VortexWorker::new().unwrap();
-        let code = r#"
-            console.log('first');
-            console.log('second');
-            console.log('third');
-        "#;
-        let result = worker.run(code).await.unwrap();
-        assert_eq!(result.logs.len(), 3);
-        assert_eq!(result.logs[0].message, "first");
-        assert_eq!(result.logs[1].message, "second");
-        assert_eq!(result.logs[2].message, "third");
+    /// Runs an async test on a child of the thread that started V8.
+    fn run_with_v8<F, Fut>(test: F)
+    where
+        F: FnOnce() -> Fut + Send + 'static,
+        Fut: Future<Output = ()>,
+    {
+        let body = Box::new(move || {
+            let runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()
+                .unwrap();
+            runtime.block_on(test());
+        });
+
+        let parent = V8_PARENT.get_or_init(start_v8_parent);
+        let (reply, handle) = channel();
+        parent.send(TestJob { body, reply }).unwrap();
+
+        // A failed assert only stops the child thread, so fail this test with the same message
+        if let Err(error) = handle.recv().unwrap().join() {
+            if let Some(message) = error.downcast_ref::<String>() {
+                panic!("{}", message);
+            }
+            if let Some(message) = error.downcast_ref::<&str>() {
+                panic!("{}", message);
+            }
+            panic!("test thread panicked");
+        }
     }
 
-    #[tokio::test]
-    async fn test_async_await() {
-        let mut worker = VortexWorker::new().unwrap();
-        let code = r#"
-            const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
-            console.log('start');
-            await sleep(10);
-            console.log('end');
-            return 'done';
-        "#;
-        let result = worker.run(code).await.unwrap();
-        assert_eq!(result.logs.len(), 2);
-        assert_eq!(result.logs[0].message, "start");
-        assert_eq!(result.logs[1].message, "end");
-        assert_eq!(result.output, Some(serde_json::json!("done")));
+    #[test]
+    fn test_basic_execution() {
+        run_with_v8(|| async {
+            let mut worker = VortexWorker::new().unwrap();
+            // Use explicit return since async IIFE requires it
+            let result = worker.run("return 1 + 1").await.unwrap();
+            assert_eq!(result.output, Some(serde_json::json!(2)));
+        });
+    }
+
+    #[test]
+    fn test_console_log_capture() {
+        run_with_v8(|| async {
+            let mut worker = VortexWorker::new().unwrap();
+            let result = worker.run("console.log('hello world')").await.unwrap();
+            assert_eq!(result.logs.len(), 1);
+            assert_eq!(result.logs[0].message, "hello world");
+        });
+    }
+
+    #[test]
+    fn test_multiple_logs() {
+        run_with_v8(|| async {
+            let mut worker = VortexWorker::new().unwrap();
+            let code = r#"
+                console.log('first');
+                console.log('second');
+                console.log('third');
+            "#;
+            let result = worker.run(code).await.unwrap();
+            assert_eq!(result.logs.len(), 3);
+            assert_eq!(result.logs[0].message, "first");
+            assert_eq!(result.logs[1].message, "second");
+            assert_eq!(result.logs[2].message, "third");
+        });
+    }
+
+    #[test]
+    fn test_async_await() {
+        run_with_v8(|| async {
+            let mut worker = VortexWorker::new().unwrap();
+            let code = r#"
+                const sleep = (ms) => new Promise(resolve => setTimeout(resolve, ms));
+                console.log('start');
+                await sleep(10);
+                console.log('end');
+                return 'done';
+            "#;
+            let result = worker.run(code).await.unwrap();
+            assert_eq!(result.logs.len(), 2);
+            assert_eq!(result.logs[0].message, "start");
+            assert_eq!(result.logs[1].message, "end");
+            assert_eq!(result.output, Some(serde_json::json!("done")));
+        });
     }
 }
