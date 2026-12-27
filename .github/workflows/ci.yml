@@ -44,6 +44,17 @@ jobs:
     name: Rust
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    services:
+      redis:
+        # Same version as docker-compose.yml
+        image: redis:8.4.0-alpine
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 2s
+          --health-timeout 5s
+          --health-retries 10
     defaults:
       run:
         working-directory: vortex-runtime
@@ -66,6 +77,15 @@ jobs:
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
       - run: cargo test --locked
+
+      # Cargo also succeeds when no test ran, so check that this one did
+      - name: Test log delivery through Redis
+        env:
+          REDIS_URL: redis://127.0.0.1:6379
+        run: |
+          set -o pipefail
+          cargo test --locked --test log_delivery -- --include-ignored | tee output.txt
+          grep -q "^test every_log_line_reaches_redis ... ok$" output.txt
 
   dashboard:
     name: Dashboard
