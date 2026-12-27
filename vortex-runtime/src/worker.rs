@@ -523,4 +523,27 @@ mod tests {
             assert!(result.execution_time_ms < 1000);
         });
     }
+
+    #[test]
+    fn test_log_levels() {
+        run_with_v8(|| async {
+            let mut worker = VortexWorker::new().unwrap();
+            let code = r#"
+                console.log('a', 1);
+                console.info('b');
+                console.warn('c');
+                console.error('d', { e: 1 });
+                console.debug('f');
+            "#;
+            let result = worker.run(code).await.unwrap();
+            let mut logs = Vec::new();
+            for entry in &result.logs {
+                logs.push(format!("{}: {}", entry.level, entry.message));
+            }
+            assert_eq!(
+                logs,
+                vec!["log: a 1", "info: b", "warn: c", "error: d {\"e\":1}", "debug: f"]
+            );
+        });
+    }
 }

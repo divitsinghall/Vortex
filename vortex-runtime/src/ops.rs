@@ -30,15 +30,18 @@ use tokio::sync::mpsc;
 pub struct LogEntry {
     /// UTC timestamp when the log was captured
     pub timestamp: DateTime<Utc>,
+    /// The console method that was called: log, info, warn, error or debug
+    pub level: String,
     /// The log message content
     pub message: String,
 }
 
 impl LogEntry {
     /// Create a new log entry with the current timestamp
-    pub fn new(message: String) -> Self {
+    pub fn new(level: String, message: String) -> Self {
         Self {
             timestamp: Utc::now(),
+            level,
             message,
         }
     }
@@ -59,7 +62,7 @@ pub type RedisPublisherState = Rc<RefCell<Option<RedisPublisher>>>;
 
 /// Custom operation to capture console.log messages.
 ///
-/// This op is called from JavaScript via `Deno.core.ops.op_log(message)`.
+/// This op is called from JavaScript via `ops.op_log(level, message)`.
 /// Instead of printing to stdout, it stores the message in our log buffer
 /// so it can be returned as part of the ExecutionResult.
 ///
@@ -71,12 +74,13 @@ pub type RedisPublisherState = Rc<RefCell<Option<RedisPublisher>>>;
 ///
 /// # Arguments
 /// * `state` - The operation state (may or may not contain our storage)
+/// * `level` - The console method that was called
 /// * `message` - The log message from JavaScript
 #[op2(fast)]
-pub fn op_log(state: &OpState, #[string] message: String) {
+pub fn op_log(state: &OpState, #[string] level: String, #[string] message: String) {
     // Try to get LogStorage - may not exist during snapshot generation
     if let Some(log_storage) = state.try_borrow::<LogStorage>() {
-        let entry = LogEntry::new(message.clone());
+        let entry = LogEntry::new(level, message);
         
         // Store locally for the ExecutionResult
         log_storage.borrow_mut().push(entry.clone());
@@ -126,7 +130,8 @@ mod tests {
 
     #[test]
     fn test_log_entry_creation() {
-        let entry = LogEntry::new("test message".to_string());
+        let entry = LogEntry::new("warn".to_string(), "test message".to_string());
+        assert_eq!(entry.level, "warn");
         assert_eq!(entry.message, "test message");
         // Timestamp should be recent (within last second)
         let now = Utc::now();

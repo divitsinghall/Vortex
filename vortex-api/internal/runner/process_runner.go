@@ -32,6 +32,7 @@ type ExecutionResult struct {
 // LogEntry represents a single log message captured from the runtime.
 type LogEntry struct {
 	Timestamp string `json:"timestamp"`
+	Level     string `json:"level"`
 	Message   string `json:"message"`
 }
 

@@ -5,35 +5,27 @@
 const core = Deno.core;
 const ops = core.ops;
 
-// Polyfill console object to capture logs via our custom op
-globalThis.console = {
-    log: (...args) => {
-        const message = args.map(arg => {
-            if (arg === null) return 'null';
-            if (arg === undefined) return 'undefined';
-            if (typeof arg === 'object') {
-                try {
-                    return JSON.stringify(arg);
-                } catch (e) {
-                    return String(arg);
-                }
-            }
+function formatArgument(arg) {
+    if (typeof arg === 'object' && arg !== null) {
+        try {
+            return JSON.stringify(arg);
+        } catch (e) {
             return String(arg);
-        }).join(' ');
-        ops.op_log(message);
-    },
-    error: (...args) => {
-        globalThis.console.log('[ERROR]', ...args);
-    },
-    warn: (...args) => {
-        globalThis.console.log('[WARN]', ...args);
-    },
-    info: (...args) => {
-        globalThis.console.log('[INFO]', ...args);
-    },
-    debug: (...args) => {
-        globalThis.console.log('[DEBUG]', ...args);
+        }
     }
+    return String(arg);
+}
+
+function writeLog(level, args) {
+    ops.op_log(level, args.map(formatArgument).join(' '));
+}
+
+globalThis.console = {
+    log: (...args) => writeLog('log', args),
+    info: (...args) => writeLog('info', args),
+    warn: (...args) => writeLog('warn', args),
+    error: (...args) => writeLog('error', args),
+    debug: (...args) => writeLog('debug', args),
 };
 
 // Global vortex object for future API extensions

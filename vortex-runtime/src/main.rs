@@ -14,7 +14,7 @@
 //! Output (JSON to stdout):
 //!   {
 //!     "output": <any>,
-//!     "logs": [{"timestamp": "...", "message": "..."}],
+//!     "logs": [{"timestamp": "...", "level": "log", "message": "..."}],
 //!     "execution_time_ms": <number>
 //!   }
 //!
@@ -40,6 +40,7 @@ struct CliOutput {
 #[derive(Serialize)]
 struct LogEntryOutput {
     timestamp: String,
+    level: String,
     message: String,
 }
 
@@ -47,6 +48,7 @@ impl From<LogEntry> for LogEntryOutput {
     fn from(entry: LogEntry) -> Self {
         Self {
             timestamp: entry.timestamp.to_rfc3339(),
+            level: entry.level,
             message: entry.message,
         }
     }

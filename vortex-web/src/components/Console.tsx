@@ -155,7 +155,7 @@ export function Console() {
                                         {log.timestamp}
                                     </span>
                                     <span className="text-emerald-400 whitespace-pre-wrap break-all">
-                                        {log.message}
+                                        [{log.level}] {log.message}
                                     </span>
                                 </div>
                             ))}
