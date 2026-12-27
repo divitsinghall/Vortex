@@ -56,6 +56,8 @@ post 422 "$api/execute/$failing_id" "$token" '{}'
 check "a script error returns 422 with the message" '.message | contains("boom")'
 check "a script error returns the logs so far" '.logs[0].message == "before"'
 
+node "$(dirname "$0")/live_logs.mjs"
+
 if [ -n "$token" ]; then
   post 401 "$api/execute/$id" "wrong-token" '{}'
   echo "ok: a wrong token returns 401"
