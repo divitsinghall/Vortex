@@ -4,7 +4,6 @@
 //! `deno_core` and the V8 engine. It captures console output, supports async/await,
 //! and provides execution timing metrics.
 
-mod bootstrap;
 mod ops;
 mod worker;
 

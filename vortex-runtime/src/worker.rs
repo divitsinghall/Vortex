@@ -19,8 +19,10 @@ use serde_json::Value;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle as TaskHandle;
 
-use crate::bootstrap::BOOTSTRAP_JS;
 use crate::ops::{op_get_time_ms, op_log, op_sleep, LogEntry, LogStorage, RedisPublisher, RedisPublisherState};
+
+/// V8 heap with bootstrap.js already loaded, created by build.rs.
+static STARTUP_SNAPSHOT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/VORTEX_SNAPSHOT.bin"));
 
 /// Longest time to wait for the last logs to reach Redis.
 const LOG_FLUSH_TIMEOUT: Duration = Duration::from_millis(500);
@@ -101,12 +103,11 @@ pub struct VortexWorker {
 impl VortexWorker {
     /// Create a new VortexWorker with a fresh V8 isolate.
     ///
-    /// This initializes the runtime, registers custom ops, and executes
-    /// the bootstrap JavaScript to set up the environment.
+    /// This loads the startup snapshot, which already contains bootstrap.js.
     ///
     /// # Errors
     ///
-    /// Returns an error if the bootstrap JavaScript fails to execute.
+    /// Returns an error if the runtime setup script fails.
     pub fn new() -> Result<Self> {
         Self::new_with_redis(None, None)
     }
@@ -185,6 +186,7 @@ impl VortexWorker {
                 log_storage.clone(),
                 redis_pub_state.clone(),
             )],
+            startup_snapshot: Some(STARTUP_SNAPSHOT),
             ..Default::default()
         });
 
@@ -195,17 +197,18 @@ impl VortexWorker {
             publish_task,
         };
 
-        // Execute bootstrap code to set up the environment
-        worker.bootstrap()?;
+        worker.remove_deno_global()?;
 
         Ok(worker)
     }
 
-    /// Execute the bootstrap JavaScript to initialize the runtime environment.
-    fn bootstrap(&mut self) -> Result<()> {
+    /// Hide the internal `Deno` object from user code.
+    ///
+    /// This cannot be part of the snapshot, because deno_core needs `Deno` while it starts.
+    fn remove_deno_global(&mut self) -> Result<()> {
         self.runtime
-            .execute_script("[vortex:bootstrap]", BOOTSTRAP_JS)
-            .map_err(|e| anyhow!("Bootstrap failed: {}", e))?;
+            .execute_script("[vortex:setup]", "delete globalThis.Deno;")
+            .map_err(|e| anyhow!("Runtime setup failed: {}", e))?;
         Ok(())
     }
 
@@ -370,6 +373,15 @@ mod tests {
             // Use explicit return since async IIFE requires it
             let result = worker.run("return 1 + 1").await.unwrap();
             assert_eq!(result.output, Some(serde_json::json!(2)));
+        });
+    }
+
+    #[test]
+    fn test_deno_global_is_hidden() {
+        run_with_v8(|| async {
+            let mut worker = VortexWorker::new().unwrap();
+            let result = worker.run("return typeof Deno").await.unwrap();
+            assert_eq!(result.output, Some(serde_json::json!("undefined")));
         });
     }
 

@@ -1,7 +1,7 @@
 // Vortex Runtime Bootstrap JavaScript
 // This file is embedded into the V8 snapshot at compile time.
 
-// Store the core ops reference for faster access
+// Saved here because worker.rs deletes the Deno global before user code runs
 const ops = Deno.core.ops;
 
 // Polyfill console object to capture logs via our custom op
@@ -51,7 +51,7 @@ globalThis.setTimeout = (callback, delay = 0) => {
     const id = ++__timerId;
 
     const timerPromise = (async () => {
-        await Deno.core.ops.op_sleep(BigInt(Math.max(0, delay)));
+        await ops.op_sleep(BigInt(Math.max(0, delay)));
         __activeTimers.delete(id);
         __timerCallbacks.delete(id);
         if (typeof callback === 'function') {
@@ -76,7 +76,7 @@ globalThis.setInterval = (callback, delay = 0) => {
 
     const intervalLoop = async () => {
         while (running && __activeTimers.has(id)) {
-            await Deno.core.ops.op_sleep(BigInt(Math.max(0, delay)));
+            await ops.op_sleep(BigInt(Math.max(0, delay)));
             if (running && __activeTimers.has(id) && typeof callback === 'function') {
                 callback();
             }
@@ -96,5 +96,3 @@ globalThis.clearInterval = (id) => {
     }
 };
 
-// Prevent access to potentially dangerous globals
-delete globalThis.Deno;

@@ -326,7 +326,7 @@ Vortex/
 │   │   ├── main.rs          # CLI entrypoint
 │   │   ├── worker.rs        # JsRuntime wrapper
 │   │   ├── ops.rs           # Custom Deno ops (console, sleep)
-│   │   └── bootstrap.rs     # JavaScript polyfills
+│   │   └── bootstrap.js     # JavaScript polyfills
 │   ├── Cargo.toml
 │   └── build.rs             # Snapshot generation
 │
