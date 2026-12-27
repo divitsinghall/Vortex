@@ -1,0 +1,57 @@
+name: Runtime crash check
+
+on:
+  push:
+    branches: [fix/reliability]
+    paths:
+      - "vortex-runtime/**"
+      - ".github/workflows/runtime-crash.yml"
+
+permissions:
+  contents: read
+
+jobs:
+  repeat-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: vortex-runtime
+    steps:
+      - uses: actions/checkout@v7
+
+      # The crash is only expected on x86 CPUs that have memory protection keys
+      - name: Show CPU and pku flag
+        run: |
+          uname -m
+          grep -m1 "model name" /proc/cpuinfo || true
+          if grep -q -w pku /proc/cpuinfo; then
+            echo "pku flag: yes"
+          else
+            echo "pku flag: no"
+          fi
+
+      - name: Install Rust
+        run: |
+          rustup toolchain install 1.88.0 --profile minimal
+          rustup default 1.88.0
+
+      - name: Build tests
+        run: cargo test --locked --no-run
+
+      - name: Run tests 20 times
+        run: |
+          passed=0
+          for i in $(seq 20); do
+            if cargo test --locked > output.txt 2>&1; then
+              passed=$((passed + 1))
+              echo "run $i: pass"
+            else
+              echo "run $i: FAIL"
+              tail -n 15 output.txt
+            fi
+          done
+          echo "$passed of 20 runs passed"
+          if [ "$passed" -ne 20 ]; then
+            exit 1
+          fi
