@@ -156,3 +156,24 @@ fn unserializable_return_value_is_an_error() {
         assert!(error.contains(expected), "{name}: {error}");
     }
 }
+
+#[test]
+fn error_lines_match_the_user_file() {
+    let cases = [
+        ("first-line", "throw new Error('boom');", 1),
+        ("third-line", "// one\n// two\nthrow new Error('boom');", 3),
+        ("after-await", "// one\nawait null;\nthrow new Error('boom');", 3),
+        ("in-timer", "// one\nsetTimeout(() => {\n  throw new Error('boom');\n}, 1);", 3),
+        ("syntax", "// one\nreturn (;", 2),
+        ("ends-with-comment", "null.x; // comment", 1),
+    ];
+    for (name, code, line) in cases {
+        let output = run_script(name, code);
+        let result = parse_stdout(&output);
+        let error = result["error"].as_str().unwrap_or("no error");
+        assert!(error.contains(&format!("[vortex:user_script]:{line}:")), "{name}: {error}");
+
+        // The function that wraps the script must not show up as an extra line
+        assert_eq!(error.matches("[vortex:user_script]").count(), 1, "{name}: {error}");
+    }
+}

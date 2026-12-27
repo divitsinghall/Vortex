@@ -289,19 +289,27 @@ impl VortexWorker {
 
     /// Every error returned here was caused by the script, not by the runtime.
     async fn run_script(&mut self, code: &str) -> Result<Option<Value>> {
-        // The async function allows top-level await and return
-        let wrapped_code = format!(
-            r#"
-            (async () => {{
-                {code}
-            }})()
-            "#
-        );
-
-        let promise = self
+        // The async function allows top-level await and return. The code starts on the
+        // first line, so line numbers in errors match the user's file.
+        let wrapped_code = format!("(async () => {{{code}\n}})");
+        let value = self
             .runtime
             .execute_script("[vortex:user_script]", wrapped_code)?;
-        let resolved = self.runtime.resolve_value(promise).await?;
+
+        let function = {
+            let scope = &mut self.runtime.handle_scope();
+            let local = v8::Local::new(scope, value);
+            let function = v8::Local::<v8::Function>::try_from(local)
+                .map_err(|_| anyhow!("script is not a valid function body"))?;
+            v8::Global::new(scope, function)
+        };
+
+        // Called from Rust, because a call in the script would add a line to stack traces
+        let call = self.runtime.call(&function);
+        let resolved = self
+            .runtime
+            .with_event_loop_promise(call, PollEventLoopOptions::default())
+            .await?;
 
         // Try to get the result value
         let output = {
