@@ -430,4 +430,52 @@ mod tests {
             assert_eq!(result.output, Some(serde_json::json!("done")));
         });
     }
+
+    #[test]
+    fn test_clear_timeout_cancels_callback() {
+        run_with_v8(|| async {
+            let mut worker = VortexWorker::new().unwrap();
+            let code = r#"
+                const id = setTimeout(() => console.log('fired'), 10);
+                clearTimeout(id);
+                await new Promise(resolve => setTimeout(resolve, 40));
+            "#;
+            let result = worker.run(code).await.unwrap();
+            assert_eq!(result.logs.len(), 0);
+        });
+    }
+
+    #[test]
+    fn test_clear_interval_stops_callbacks() {
+        run_with_v8(|| async {
+            let mut worker = VortexWorker::new().unwrap();
+            let code = r#"
+                let ticks = 0;
+                const id = setInterval(() => {
+                    ticks++;
+                    if (ticks === 3) clearInterval(id);
+                }, 5);
+                await new Promise(resolve => setTimeout(resolve, 100));
+                return ticks;
+            "#;
+            let result = worker.run(code).await.unwrap();
+            assert_eq!(result.output, Some(serde_json::json!(3)));
+        });
+    }
+
+    #[test]
+    fn test_set_interval_does_not_block_other_timers() {
+        run_with_v8(|| async {
+            let mut worker = VortexWorker::new().unwrap();
+            let code = r#"
+                let ticks = 0;
+                const id = setInterval(() => ticks++, 200);
+                await new Promise(resolve => setTimeout(resolve, 10));
+                clearInterval(id);
+                return ticks;
+            "#;
+            let result = worker.run(code).await.unwrap();
+            assert_eq!(result.output, Some(serde_json::json!(0)));
+        });
+    }
 }

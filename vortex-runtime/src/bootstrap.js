@@ -41,58 +41,58 @@ globalThis.vortex = {
     platform: 'vortex-runtime',
 };
 
-// Timer tracking
-let __timerId = 0;
-const __activeTimers = new Map();
-const __timerCallbacks = new Map();
+let nextTimerId = 0;
 
-// setTimeout using PROPER async sleep (backed by tokio via op_sleep)
-globalThis.setTimeout = (callback, delay = 0) => {
-    const id = ++__timerId;
+// Maps a timer id to the promise of its current sleep. Clearing a timer removes its id.
+const activeTimers = new Map();
 
-    const timerPromise = (async () => {
-        await ops.op_sleep(BigInt(Math.max(0, delay)));
-        __activeTimers.delete(id);
-        __timerCallbacks.delete(id);
+function sleep(id, delay) {
+    const promise = ops.op_sleep(BigInt(Math.max(0, delay)));
+    activeTimers.set(id, promise);
+    return promise;
+}
+
+async function runTimeout(id, callback, delay) {
+    await sleep(id, delay);
+
+    // The timer may have been cleared during the sleep
+    if (activeTimers.has(id)) {
+        activeTimers.delete(id);
         if (typeof callback === 'function') {
             callback();
         }
-    })();
-
-    __activeTimers.set(id, timerPromise);
-    __timerCallbacks.set(id, callback);
-    return id;
-};
-
-globalThis.clearTimeout = (id) => {
-    __activeTimers.delete(id);
-    __timerCallbacks.delete(id);
-};
-
-// setInterval using proper async sleep
-globalThis.setInterval = (callback, delay = 0) => {
-    const id = ++__timerId;
-    let running = true;
-
-    const intervalLoop = async () => {
-        while (running && __activeTimers.has(id)) {
-            await ops.op_sleep(BigInt(Math.max(0, delay)));
-            if (running && __activeTimers.has(id) && typeof callback === 'function') {
-                callback();
-            }
-        }
-    };
-
-    __activeTimers.set(id, { running: true });
-    intervalLoop();
-    return id;
-};
-
-globalThis.clearInterval = (id) => {
-    const timer = __activeTimers.get(id);
-    if (timer) {
-        timer.running = false;
-        __activeTimers.delete(id);
     }
+}
+
+async function runInterval(id, callback, delay) {
+    await sleep(id, delay);
+    while (activeTimers.has(id)) {
+        if (typeof callback === 'function') {
+            callback();
+        }
+
+        // The callback may have cleared its own interval
+        if (activeTimers.has(id)) {
+            await sleep(id, delay);
+        }
+    }
+}
+
+function clearTimer(id) {
+    activeTimers.delete(id);
+}
+
+globalThis.setTimeout = (callback, delay = 0) => {
+    const id = ++nextTimerId;
+    runTimeout(id, callback, delay);
+    return id;
 };
 
+globalThis.setInterval = (callback, delay = 0) => {
+    const id = ++nextTimerId;
+    runInterval(id, callback, delay);
+    return id;
+};
+
+globalThis.clearTimeout = clearTimer;
+globalThis.clearInterval = clearTimer;
