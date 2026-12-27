@@ -16,8 +16,7 @@ use anyhow::{anyhow, Result};
 use deno_core::{extension, v8, JsRuntime, PollEventLoopOptions, RuntimeOptions};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use tokio::sync::mpsc;
-use tokio::task::JoinHandle as TaskHandle;
+use tokio::sync::{mpsc, oneshot};
 
 use crate::ops::{op_get_time_ms, op_log, op_sleep, LogEntry, LogStorage, RedisPublisher, RedisPublisherState};
 
@@ -64,6 +63,32 @@ extension!(
     }
 );
 
+/// Publishes each log to Redis until the channel is closed.
+async fn publish_logs(
+    client: redis::Client,
+    channel: String,
+    mut logs: mpsc::UnboundedReceiver<String>,
+) {
+    let mut connection = match client.get_multiplexed_async_connection().await {
+        Ok(connection) => connection,
+        Err(e) => {
+            eprintln!("Failed to connect to Redis (logs won't stream): {}", e);
+            return;
+        }
+    };
+
+    while let Some(message) = logs.recv().await {
+        let result: Result<(), redis::RedisError> = redis::cmd("PUBLISH")
+            .arg(&channel)
+            .arg(&message)
+            .query_async(&mut connection)
+            .await;
+        if let Err(e) = result {
+            eprintln!("Redis publish error (non-fatal): {}", e);
+        }
+    }
+}
+
 /// VortexWorker - A secure JavaScript runtime built on deno_core.
 ///
 /// # Architecture
@@ -94,10 +119,10 @@ pub struct VortexWorker {
     runtime: JsRuntime,
     /// Shared storage for capturing console.log output
     log_storage: LogStorage,
-    /// Sends logs to the publish task, if Redis is configured
+    /// Sends logs to the publish thread, if Redis is configured
     redis_pub: RedisPublisherState,
-    /// Background task that publishes logs to Redis
-    publish_task: Option<TaskHandle<()>>,
+    /// Receives a message when the publish thread has sent every log
+    publish_done: Option<oneshot::Receiver<()>>,
 }
 
 impl VortexWorker {
@@ -126,7 +151,7 @@ impl VortexWorker {
     ///
     /// To avoid blocking the V8 event loop, we use a "fire-and-forget" pattern:
     /// 1. op_log sends messages through an unbounded mpsc channel
-    /// 2. A background tokio task receives messages and publishes to Redis
+    /// 2. A background thread receives messages and publishes to Redis
     /// 3. The op returns immediately without waiting for Redis confirmation
     ///
     /// This ensures JavaScript execution remains fast even if Redis is slow.
@@ -139,43 +164,25 @@ impl VortexWorker {
         
         // Create Redis publisher state (initially None)
         let redis_pub_state: RedisPublisherState = Rc::new(RefCell::new(None));
-        let mut publish_task = None;
+        let mut publish_done = None;
 
         // If Redis client and function ID are provided, set up the publisher
         if let (Some(client), Some(func_id)) = (redis_client, function_id) {
-            let (tx, mut rx) = mpsc::unbounded_channel::<String>();
-            
-            // Store the sender in the state
+            let (tx, rx) = mpsc::unbounded_channel::<String>();
             redis_pub_state.borrow_mut().replace(RedisPublisher { sender: tx });
-            
-            // Spawn a background task to publish messages to Redis
-            // This runs independently of the V8 event loop
+
+            // A separate thread, so logs still arrive while a script keeps V8 busy
             let channel = format!("logs:{}", func_id);
-            publish_task = Some(tokio::spawn(async move {
-                // Get async connection to Redis
-                match client.get_multiplexed_async_connection().await {
-                    Ok(mut conn) => {
-                        // Process messages from the channel
-                        while let Some(msg) = rx.recv().await {
-                            // Publish to Redis, ignoring errors (fire-and-forget)
-                            let publish_result: Result<(), redis::RedisError> = redis::cmd("PUBLISH")
-                                .arg(&channel)
-                                .arg(&msg)
-                                .query_async(&mut conn)
-                                .await;
-                            
-                            if let Err(e) = publish_result {
-                                eprintln!("Redis publish error (non-fatal): {}", e);
-                            }
-                        }
-                    }
-                    Err(e) => {
-                        eprintln!("Failed to connect to Redis (logs won't stream): {}", e);
-                        // Still drain the channel to avoid memory buildup
-                        while rx.recv().await.is_some() {}
-                    }
-                }
-            }));
+            let (done_tx, done_rx) = oneshot::channel();
+            let publish_runtime = tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?;
+            std::thread::spawn(move || {
+                publish_runtime.block_on(publish_logs(client, channel, rx));
+                // The receiver is gone if flush_logs stopped waiting
+                let _ = done_tx.send(());
+            });
+            publish_done = Some(done_rx);
         }
 
         // Build the runtime with our extension
@@ -194,7 +201,7 @@ impl VortexWorker {
             runtime,
             log_storage,
             redis_pub: redis_pub_state,
-            publish_task,
+            publish_done,
         };
 
         worker.remove_deno_global()?;
@@ -216,11 +223,11 @@ impl VortexWorker {
     ///
     /// Call this once, after the last script, because it stops publishing.
     pub async fn flush_logs(&mut self) {
-        // Dropping the sender closes the channel, which lets the publish task finish
+        // Dropping the sender closes the channel, which lets the publish thread finish
         self.redis_pub.borrow_mut().take();
 
-        if let Some(task) = self.publish_task.take() {
-            if tokio::time::timeout(LOG_FLUSH_TIMEOUT, task).await.is_err() {
+        if let Some(done) = self.publish_done.take() {
+            if tokio::time::timeout(LOG_FLUSH_TIMEOUT, done).await.is_err() {
                 eprintln!("Redis was too slow, some live logs were not sent");
             }
         }

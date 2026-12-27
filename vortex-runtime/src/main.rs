@@ -113,7 +113,8 @@ fn parse_args() -> Result<CliArgs> {
     })
 }
 
-#[tokio::main]
+// deno_core only supports a single-threaded Tokio runtime
+#[tokio::main(flavor = "current_thread")]
 async fn main() {
     if let Err(e) = run().await {
         eprintln!("Error: {}", e);
@@ -143,7 +144,7 @@ async fn run() -> Result<()> {
 
     let result = worker.run(&code).await;
 
-    // The process exits after this function, which would cut off the publish task
+    // The process exits after this function, which would cut off the publish thread
     worker.flush_logs().await;
 
     let result = result.map_err(|e| anyhow!("Execution failed: {}", e))?;
