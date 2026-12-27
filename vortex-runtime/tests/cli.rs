@@ -211,7 +211,7 @@ fn error_lines_match_the_user_file() {
             "// one\nsetTimeout(() => {\n  throw new Error('boom');\n}, 1);",
             3,
         ),
-        ("syntax", "// one\nreturn (;", 2),
+        ("syntax-line", "// one\nreturn (;", 2),
         ("ends-with-comment", "null.x; // comment", 1),
     ];
     for (name, code, line) in cases {
