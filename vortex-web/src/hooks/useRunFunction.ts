@@ -47,7 +47,7 @@ export function useRunFunction() {
     } = useVortexStore();
 
     // Real-time log streaming via WebSocket
-    // This hook connects to ws://localhost:8080/ws/{functionId} when status is 'running'
+    // This hook connects to /ws/{functionId} when status is 'running'
     useLogStream(functionId);
 
     const isRunning = status === 'deploying' || status === 'running';

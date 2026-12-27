@@ -3,10 +3,13 @@
 import { useEffect, useRef, useCallback } from 'react';
 import { useVortexStore, LogEntry } from '@/store/useVortexStore';
 
+// Next.js replaces this value at build time
+const WS_BASE_URL = process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:8080';
+
 /**
  * Hook for real-time log streaming via WebSocket
  *
- * Connects to ws://localhost:8080/ws/{functionId} when a function is running
+ * Connects to /ws/{functionId} on the API when a function is running
  * and appends incoming log messages to the console in real-time.
  *
  * # Race Condition Note (MVP Acceptable)
@@ -27,9 +30,7 @@ export function useLogStream(functionId: string | null) {
             return;
         }
 
-        // Construct WebSocket URL
-        // In production, this would use a secure WebSocket (wss://) and proper host
-        const wsUrl = `ws://localhost:8080/ws/${functionId}`;
+        const wsUrl = `${WS_BASE_URL}/ws/${functionId}`;
 
         console.log(`[useLogStream] Connecting to ${wsUrl}`);
         const ws = new WebSocket(wsUrl);
