@@ -21,6 +21,7 @@ interface ExecuteResponse {
 interface ApiError {
     error: string;
     message: string;
+    logs?: LogEntry[]; // only when the function itself failed
 }
 
 /**
@@ -82,14 +83,12 @@ export function useRunFunction() {
                 `/api/execute/${function_id}`
             );
 
-            const { output, execution_time_ms } = executeResponse.data;
+            const { output, logs, execution_time_ms } = executeResponse.data;
 
             // Step 3: Update store with results
-            // Note: We preserve the real-time streamed logs instead of replacing
-            // with the final batch. The streamed logs should be identical,
-            // but we keep what we already have for better UX.
+            // The stream can miss lines that were logged before it connected
             setSuccess({
-                logs: [], // Keep existing streamed logs, don't overwrite
+                logs,
                 output,
                 executionTime: execution_time_ms,
             });
@@ -112,7 +111,7 @@ export function useRunFunction() {
                 errorMessage = axiosError.message;
             }
 
-            setError(errorMessage);
+            setError(errorMessage, axiosError.response?.data?.logs);
         }
     }, [code, isRunning, startExecution, setRunning, setFunctionId, setSuccess, setError]);
 
