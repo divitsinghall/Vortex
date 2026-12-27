@@ -306,16 +306,22 @@ impl VortexWorker {
         // Try to get the result value
         let output = {
             let scope = &mut self.runtime.handle_scope();
+            // Catches the exception that V8 throws for a BigInt or a circular object
+            let scope = &mut v8::TryCatch::new(scope);
             let local = v8::Local::new(scope, resolved);
 
             // Convert V8 value to serde_json
             if local.is_undefined() || local.is_null() {
                 None
+            } else if let Some(json) = v8::json::stringify(scope, local) {
+                // Functions and symbols have no JSON form, so they become null
+                serde_json::from_str(&json.to_rust_string_lossy(scope)).ok()
             } else {
-                let json_str: Option<String> = v8::json::stringify(scope, local)
-                    .map(|s: v8::Local<v8::String>| s.to_rust_string_lossy(scope));
-
-                json_str.and_then(|s: String| serde_json::from_str(&s).ok())
+                let mut reason = "unknown reason".to_string();
+                if let Some(exception) = scope.exception() {
+                    reason = exception.to_rust_string_lossy(scope);
+                }
+                return Err(anyhow!("return value cannot be converted to JSON: {}", reason));
             }
         };
 

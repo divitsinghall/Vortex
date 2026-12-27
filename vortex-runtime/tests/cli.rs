@@ -138,3 +138,21 @@ fn zero_heap_limit_is_rejected() {
     let output = run_script_with_flags("zero-heap", "return 1;", &["--max-heap-mb", "0"]);
     assert_eq!(output.status.code(), Some(1));
 }
+
+#[test]
+fn unserializable_return_value_is_an_error() {
+    let cases = [
+        ("bigint", "return 10n;", "BigInt"),
+        ("nested-bigint", "return { a: 1n };", "BigInt"),
+        ("circular", "const a = {}; a.self = a; return a;", "circular structure"),
+    ];
+    for (name, code, expected) in cases {
+        let output = run_script(name, code);
+        assert_eq!(output.status.code(), Some(0));
+
+        let result = parse_stdout(&output);
+        let error = result["error"].as_str().unwrap_or("no error");
+        assert!(error.starts_with("return value cannot be converted to JSON"), "{name}: {error}");
+        assert!(error.contains(expected), "{name}: {error}");
+    }
+}
