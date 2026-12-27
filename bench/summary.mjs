@@ -268,6 +268,30 @@ for (const clients of ['10', '50', '100']) {
 }
 report('loops', 'E. Loop unrolling (current has it off)', loops, timerMetrics, ['p50 ms', 'p95 ms'], 1);
 
+// Prints how much a metric changed from one version to another, over all rounds
+function change(experiment, rows, calculate, metric, from, to, clients) {
+    const before = rows.filter((row) => row.version === from);
+    const after = rows.filter((row) => row.version === to);
+    if (before.length === 0 || after.length === 0) {
+        return;
+    }
+    const percent = 100 * (calculate(after)[metric] / calculate(before)[metric] - 1);
+    const name = `${metric} change % from ${from}`;
+    print(`| ${experiment} | ${clients} | ${metric} | ${from} | ${to} | ${percent.toFixed(1)}% |`);
+    summaryRows.push([experiment, clients, to, 'all', name, percent.toFixed(1)].join(','));
+}
+
+print('\n### Changes\n');
+print('| experiment | clients | metric | from | to | change |');
+print('|---|---:|---|---|---|---:|');
+change('coldstart', coldstart, timerMetrics, 'p50 ms', 'before-snapshot', 'after-snapshot', 1);
+change('coldstart', coldstart, timerMetrics, 'p50 ms', 'original', 'current', 1);
+for (const clients of ['10', '50', '100']) {
+    const rows = load.filter((row) => row.clients === clients);
+    change('load', rows, loadMetrics, 'ok per second', 'original', 'current', clients);
+}
+change('loops', loops, timerMetrics, 'p50 ms', 'unrolling-on', 'current', 1);
+
 print('\n### Client counts compared with the API log\n');
 checkApiLog('parallel', parallel, () => 1);
 checkApiLog('logs', logs, () => 1);

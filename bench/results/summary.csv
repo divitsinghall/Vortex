@@ -1,0 +1,507 @@
+experiment,clients,version,round,metric,value
+coldstart,1,original,1,runs,300
+coldstart,1,original,1,failed,0
+coldstart,1,original,1,p50 ms,3.68
+coldstart,1,original,1,p95 ms,3.86
+coldstart,1,original,2,runs,300
+coldstart,1,original,2,failed,0
+coldstart,1,original,2,p50 ms,3.66
+coldstart,1,original,2,p95 ms,3.89
+coldstart,1,original,3,runs,300
+coldstart,1,original,3,failed,0
+coldstart,1,original,3,p50 ms,3.70
+coldstart,1,original,3,p95 ms,3.86
+coldstart,1,original,4,runs,300
+coldstart,1,original,4,failed,0
+coldstart,1,original,4,p50 ms,3.68
+coldstart,1,original,4,p95 ms,4.08
+coldstart,1,original,5,runs,300
+coldstart,1,original,5,failed,0
+coldstart,1,original,5,p50 ms,3.72
+coldstart,1,original,5,p95 ms,4.16
+coldstart,1,original,all,runs,1500
+coldstart,1,original,all,failed,0
+coldstart,1,original,all,p50 ms,3.69
+coldstart,1,original,all,p95 ms,3.94
+coldstart,1,before-snapshot,1,runs,300
+coldstart,1,before-snapshot,1,failed,0
+coldstart,1,before-snapshot,1,p50 ms,3.70
+coldstart,1,before-snapshot,1,p95 ms,3.88
+coldstart,1,before-snapshot,2,runs,300
+coldstart,1,before-snapshot,2,failed,0
+coldstart,1,before-snapshot,2,p50 ms,3.68
+coldstart,1,before-snapshot,2,p95 ms,4.04
+coldstart,1,before-snapshot,3,runs,300
+coldstart,1,before-snapshot,3,failed,0
+coldstart,1,before-snapshot,3,p50 ms,3.74
+coldstart,1,before-snapshot,3,p95 ms,4.04
+coldstart,1,before-snapshot,4,runs,300
+coldstart,1,before-snapshot,4,failed,0
+coldstart,1,before-snapshot,4,p50 ms,3.67
+coldstart,1,before-snapshot,4,p95 ms,3.82
+coldstart,1,before-snapshot,5,runs,300
+coldstart,1,before-snapshot,5,failed,0
+coldstart,1,before-snapshot,5,p50 ms,3.67
+coldstart,1,before-snapshot,5,p95 ms,3.84
+coldstart,1,before-snapshot,all,runs,1500
+coldstart,1,before-snapshot,all,failed,0
+coldstart,1,before-snapshot,all,p50 ms,3.69
+coldstart,1,before-snapshot,all,p95 ms,3.94
+coldstart,1,after-snapshot,1,runs,300
+coldstart,1,after-snapshot,1,failed,0
+coldstart,1,after-snapshot,1,p50 ms,2.04
+coldstart,1,after-snapshot,1,p95 ms,2.22
+coldstart,1,after-snapshot,2,runs,300
+coldstart,1,after-snapshot,2,failed,0
+coldstart,1,after-snapshot,2,p50 ms,2.08
+coldstart,1,after-snapshot,2,p95 ms,2.52
+coldstart,1,after-snapshot,3,runs,300
+coldstart,1,after-snapshot,3,failed,0
+coldstart,1,after-snapshot,3,p50 ms,2.09
+coldstart,1,after-snapshot,3,p95 ms,2.31
+coldstart,1,after-snapshot,4,runs,300
+coldstart,1,after-snapshot,4,failed,0
+coldstart,1,after-snapshot,4,p50 ms,2.06
+coldstart,1,after-snapshot,4,p95 ms,2.24
+coldstart,1,after-snapshot,5,runs,300
+coldstart,1,after-snapshot,5,failed,0
+coldstart,1,after-snapshot,5,p50 ms,2.11
+coldstart,1,after-snapshot,5,p95 ms,2.45
+coldstart,1,after-snapshot,all,runs,1500
+coldstart,1,after-snapshot,all,failed,0
+coldstart,1,after-snapshot,all,p50 ms,2.07
+coldstart,1,after-snapshot,all,p95 ms,2.35
+coldstart,1,current,1,runs,300
+coldstart,1,current,1,failed,0
+coldstart,1,current,1,p50 ms,1.67
+coldstart,1,current,1,p95 ms,1.84
+coldstart,1,current,2,runs,300
+coldstart,1,current,2,failed,0
+coldstart,1,current,2,p50 ms,1.68
+coldstart,1,current,2,p95 ms,1.85
+coldstart,1,current,3,runs,300
+coldstart,1,current,3,failed,0
+coldstart,1,current,3,p50 ms,1.71
+coldstart,1,current,3,p95 ms,1.87
+coldstart,1,current,4,runs,300
+coldstart,1,current,4,failed,0
+coldstart,1,current,4,p50 ms,1.69
+coldstart,1,current,4,p95 ms,1.83
+coldstart,1,current,5,runs,300
+coldstart,1,current,5,failed,0
+coldstart,1,current,5,p50 ms,1.75
+coldstart,1,current,5,p95 ms,2.04
+coldstart,1,current,all,runs,1500
+coldstart,1,current,all,failed,0
+coldstart,1,current,all,p50 ms,1.70
+coldstart,1,current,all,p95 ms,1.92
+coldstart,1,control,1,runs,300
+coldstart,1,control,1,failed,0
+coldstart,1,control,1,p50 ms,0.15
+coldstart,1,control,1,p95 ms,0.17
+coldstart,1,control,2,runs,300
+coldstart,1,control,2,failed,0
+coldstart,1,control,2,p50 ms,0.17
+coldstart,1,control,2,p95 ms,0.21
+coldstart,1,control,3,runs,300
+coldstart,1,control,3,failed,0
+coldstart,1,control,3,p50 ms,0.15
+coldstart,1,control,3,p95 ms,0.17
+coldstart,1,control,4,runs,300
+coldstart,1,control,4,failed,0
+coldstart,1,control,4,p50 ms,0.17
+coldstart,1,control,4,p95 ms,0.20
+coldstart,1,control,5,runs,300
+coldstart,1,control,5,failed,0
+coldstart,1,control,5,p50 ms,0.15
+coldstart,1,control,5,p95 ms,0.18
+coldstart,1,control,all,runs,1500
+coldstart,1,control,all,failed,0
+coldstart,1,control,all,p50 ms,0.16
+coldstart,1,control,all,p95 ms,0.19
+parallel,10,original,1,calls,500
+parallel,10,original,1,ok,281
+parallel,10,original,1,failed,219
+parallel,10,original,1,of these 200 with wrong output,25
+parallel,10,original,1,busy (503),0
+parallel,10,original,1,failed %,43.80
+parallel,10,original,1,503 %,0.00
+parallel,10,original,2,calls,500
+parallel,10,original,2,ok,308
+parallel,10,original,2,failed,192
+parallel,10,original,2,of these 200 with wrong output,16
+parallel,10,original,2,busy (503),0
+parallel,10,original,2,failed %,38.40
+parallel,10,original,2,503 %,0.00
+parallel,10,original,3,calls,500
+parallel,10,original,3,ok,296
+parallel,10,original,3,failed,204
+parallel,10,original,3,of these 200 with wrong output,16
+parallel,10,original,3,busy (503),0
+parallel,10,original,3,failed %,40.80
+parallel,10,original,3,503 %,0.00
+parallel,10,original,4,calls,500
+parallel,10,original,4,ok,287
+parallel,10,original,4,failed,213
+parallel,10,original,4,of these 200 with wrong output,26
+parallel,10,original,4,busy (503),0
+parallel,10,original,4,failed %,42.60
+parallel,10,original,4,503 %,0.00
+parallel,10,original,5,calls,500
+parallel,10,original,5,ok,331
+parallel,10,original,5,failed,169
+parallel,10,original,5,of these 200 with wrong output,17
+parallel,10,original,5,busy (503),0
+parallel,10,original,5,failed %,33.80
+parallel,10,original,5,503 %,0.00
+parallel,10,original,all,calls,2500
+parallel,10,original,all,ok,1503
+parallel,10,original,all,failed,997
+parallel,10,original,all,of these 200 with wrong output,100
+parallel,10,original,all,busy (503),0
+parallel,10,original,all,failed %,39.88
+parallel,10,original,all,503 %,0.00
+parallel,10,current,1,calls,500
+parallel,10,current,1,ok,500
+parallel,10,current,1,failed,0
+parallel,10,current,1,of these 200 with wrong output,0
+parallel,10,current,1,busy (503),0
+parallel,10,current,1,failed %,0.00
+parallel,10,current,1,503 %,0.00
+parallel,10,current,2,calls,500
+parallel,10,current,2,ok,500
+parallel,10,current,2,failed,0
+parallel,10,current,2,of these 200 with wrong output,0
+parallel,10,current,2,busy (503),0
+parallel,10,current,2,failed %,0.00
+parallel,10,current,2,503 %,0.00
+parallel,10,current,3,calls,500
+parallel,10,current,3,ok,500
+parallel,10,current,3,failed,0
+parallel,10,current,3,of these 200 with wrong output,0
+parallel,10,current,3,busy (503),0
+parallel,10,current,3,failed %,0.00
+parallel,10,current,3,503 %,0.00
+parallel,10,current,4,calls,500
+parallel,10,current,4,ok,500
+parallel,10,current,4,failed,0
+parallel,10,current,4,of these 200 with wrong output,0
+parallel,10,current,4,busy (503),0
+parallel,10,current,4,failed %,0.00
+parallel,10,current,4,503 %,0.00
+parallel,10,current,5,calls,500
+parallel,10,current,5,ok,500
+parallel,10,current,5,failed,0
+parallel,10,current,5,of these 200 with wrong output,0
+parallel,10,current,5,busy (503),0
+parallel,10,current,5,failed %,0.00
+parallel,10,current,5,503 %,0.00
+parallel,10,current,all,calls,2500
+parallel,10,current,all,ok,2500
+parallel,10,current,all,failed,0
+parallel,10,current,all,of these 200 with wrong output,0
+parallel,10,current,all,busy (503),0
+parallel,10,current,all,failed %,0.00
+parallel,10,current,all,503 %,0.00
+logs,1,original,1,runs,20
+logs,1,original,1,lines printed,2000
+logs,1,original,1,lines delivered,214
+logs,1,original,1,delivered %,10.70
+logs,1,original,1,fewest in a run,6
+logs,1,original,1,complete runs,0
+logs,1,original,2,runs,20
+logs,1,original,2,lines printed,2000
+logs,1,original,2,lines delivered,199
+logs,1,original,2,delivered %,9.95
+logs,1,original,2,fewest in a run,6
+logs,1,original,2,complete runs,0
+logs,1,original,3,runs,20
+logs,1,original,3,lines printed,2000
+logs,1,original,3,lines delivered,184
+logs,1,original,3,delivered %,9.20
+logs,1,original,3,fewest in a run,7
+logs,1,original,3,complete runs,0
+logs,1,original,4,runs,20
+logs,1,original,4,lines printed,2000
+logs,1,original,4,lines delivered,205
+logs,1,original,4,delivered %,10.25
+logs,1,original,4,fewest in a run,8
+logs,1,original,4,complete runs,0
+logs,1,original,5,runs,20
+logs,1,original,5,lines printed,2000
+logs,1,original,5,lines delivered,205
+logs,1,original,5,delivered %,10.25
+logs,1,original,5,fewest in a run,6
+logs,1,original,5,complete runs,0
+logs,1,original,all,runs,100
+logs,1,original,all,lines printed,10000
+logs,1,original,all,lines delivered,1007
+logs,1,original,all,delivered %,10.07
+logs,1,original,all,fewest in a run,6
+logs,1,original,all,complete runs,0
+logs,1,current,1,runs,20
+logs,1,current,1,lines printed,2000
+logs,1,current,1,lines delivered,2000
+logs,1,current,1,delivered %,100.00
+logs,1,current,1,fewest in a run,100
+logs,1,current,1,complete runs,20
+logs,1,current,2,runs,20
+logs,1,current,2,lines printed,2000
+logs,1,current,2,lines delivered,2000
+logs,1,current,2,delivered %,100.00
+logs,1,current,2,fewest in a run,100
+logs,1,current,2,complete runs,20
+logs,1,current,3,runs,20
+logs,1,current,3,lines printed,2000
+logs,1,current,3,lines delivered,2000
+logs,1,current,3,delivered %,100.00
+logs,1,current,3,fewest in a run,100
+logs,1,current,3,complete runs,20
+logs,1,current,4,runs,20
+logs,1,current,4,lines printed,2000
+logs,1,current,4,lines delivered,2000
+logs,1,current,4,delivered %,100.00
+logs,1,current,4,fewest in a run,100
+logs,1,current,4,complete runs,20
+logs,1,current,5,runs,20
+logs,1,current,5,lines printed,2000
+logs,1,current,5,lines delivered,2000
+logs,1,current,5,delivered %,100.00
+logs,1,current,5,fewest in a run,100
+logs,1,current,5,complete runs,20
+logs,1,current,all,runs,100
+logs,1,current,all,lines printed,10000
+logs,1,current,all,lines delivered,10000
+logs,1,current,all,delivered %,100.00
+logs,1,current,all,fewest in a run,100
+logs,1,current,all,complete runs,100
+load,10,original,1,requests,49782
+load,10,original,1,ok,49782
+load,10,original,1,ok per second,829.70
+load,10,original,1,p50 ms,11.50
+load,10,original,1,p95 ms,18.40
+load,10,original,1,503 %,0.00
+load,10,original,1,other errors,0
+load,10,original,1,other errors %,0.00
+load,10,original,2,requests,49702
+load,10,original,2,ok,49702
+load,10,original,2,ok per second,828.37
+load,10,original,2,p50 ms,11.50
+load,10,original,2,p95 ms,18.50
+load,10,original,2,503 %,0.00
+load,10,original,2,other errors,0
+load,10,original,2,other errors %,0.00
+load,10,original,3,requests,48373
+load,10,original,3,ok,48373
+load,10,original,3,ok per second,806.22
+load,10,original,3,p50 ms,11.80
+load,10,original,3,p95 ms,19.00
+load,10,original,3,503 %,0.00
+load,10,original,3,other errors,0
+load,10,original,3,other errors %,0.00
+load,10,original,all,requests,147857
+load,10,original,all,ok,147857
+load,10,original,all,ok per second,821.43
+load,10,original,all,p50 ms,11.60
+load,10,original,all,p95 ms,18.60
+load,10,original,all,503 %,0.00
+load,10,original,all,other errors,0
+load,10,original,all,other errors %,0.00
+load,10,current,1,requests,73428
+load,10,current,1,ok,73428
+load,10,current,1,ok per second,1223.80
+load,10,current,1,p50 ms,7.80
+load,10,current,1,p95 ms,12.50
+load,10,current,1,503 %,0.00
+load,10,current,1,other errors,0
+load,10,current,1,other errors %,0.00
+load,10,current,2,requests,73048
+load,10,current,2,ok,73048
+load,10,current,2,ok per second,1217.47
+load,10,current,2,p50 ms,7.90
+load,10,current,2,p95 ms,12.50
+load,10,current,2,503 %,0.00
+load,10,current,2,other errors,0
+load,10,current,2,other errors %,0.00
+load,10,current,3,requests,71699
+load,10,current,3,ok,71699
+load,10,current,3,ok per second,1194.98
+load,10,current,3,p50 ms,8.00
+load,10,current,3,p95 ms,12.90
+load,10,current,3,503 %,0.00
+load,10,current,3,other errors,0
+load,10,current,3,other errors %,0.00
+load,10,current,all,requests,218175
+load,10,current,all,ok,218175
+load,10,current,all,ok per second,1212.08
+load,10,current,all,p50 ms,7.90
+load,10,current,all,p95 ms,12.60
+load,10,current,all,503 %,0.00
+load,10,current,all,other errors,0
+load,10,current,all,other errors %,0.00
+load,50,original,1,requests,71381
+load,50,original,1,ok,48559
+load,50,original,1,ok per second,809.32
+load,50,original,1,p50 ms,12.20
+load,50,original,1,p95 ms,20.30
+load,50,original,1,503 %,31.97
+load,50,original,1,other errors,0
+load,50,original,1,other errors %,0.00
+load,50,original,2,requests,70842
+load,50,original,2,ok,48005
+load,50,original,2,ok per second,800.08
+load,50,original,2,p50 ms,12.40
+load,50,original,2,p95 ms,20.60
+load,50,original,2,503 %,32.24
+load,50,original,2,other errors,0
+load,50,original,2,other errors %,0.00
+load,50,original,3,requests,70002
+load,50,original,3,ok,47164
+load,50,original,3,ok per second,786.07
+load,50,original,3,p50 ms,12.60
+load,50,original,3,p95 ms,21.00
+load,50,original,3,503 %,32.62
+load,50,original,3,other errors,0
+load,50,original,3,other errors %,0.00
+load,50,original,all,requests,212225
+load,50,original,all,ok,143728
+load,50,original,all,ok per second,798.49
+load,50,original,all,p50 ms,12.40
+load,50,original,all,p95 ms,20.60
+load,50,original,all,503 %,32.28
+load,50,original,all,other errors,0
+load,50,original,all,other errors %,0.00
+load,50,current,1,requests,94449
+load,50,current,1,ok,71841
+load,50,current,1,ok per second,1197.35
+load,50,current,1,p50 ms,8.60
+load,50,current,1,p95 ms,14.40
+load,50,current,1,503 %,23.94
+load,50,current,1,other errors,0
+load,50,current,1,other errors %,0.00
+load,50,current,2,requests,94606
+load,50,current,2,ok,72003
+load,50,current,2,ok per second,1200.05
+load,50,current,2,p50 ms,8.60
+load,50,current,2,p95 ms,14.40
+load,50,current,2,503 %,23.89
+load,50,current,2,other errors,0
+load,50,current,2,other errors %,0.00
+load,50,current,3,requests,93319
+load,50,current,3,ok,70716
+load,50,current,3,ok per second,1178.60
+load,50,current,3,p50 ms,8.70
+load,50,current,3,p95 ms,14.70
+load,50,current,3,503 %,24.22
+load,50,current,3,other errors,0
+load,50,current,3,other errors %,0.00
+load,50,current,all,requests,282374
+load,50,current,all,ok,214560
+load,50,current,all,ok per second,1192.00
+load,50,current,all,p50 ms,8.60
+load,50,current,all,p95 ms,14.50
+load,50,current,all,503 %,24.02
+load,50,current,all,other errors,0
+load,50,current,all,other errors %,0.00
+load,100,original,1,requests,97015
+load,100,original,1,ok,46111
+load,100,original,1,ok per second,768.52
+load,100,original,1,p50 ms,13.30
+load,100,original,1,p95 ms,23.10
+load,100,original,1,503 %,52.47
+load,100,original,1,other errors,0
+load,100,original,1,other errors %,0.00
+load,100,original,2,requests,96302
+load,100,original,2,ok,45270
+load,100,original,2,ok per second,754.50
+load,100,original,2,p50 ms,13.50
+load,100,original,2,p95 ms,23.20
+load,100,original,2,503 %,52.99
+load,100,original,2,other errors,0
+load,100,original,2,other errors %,0.00
+load,100,original,3,requests,95880
+load,100,original,3,ok,44883
+load,100,original,3,ok per second,748.05
+load,100,original,3,p50 ms,13.60
+load,100,original,3,p95 ms,23.80
+load,100,original,3,503 %,53.19
+load,100,original,3,other errors,0
+load,100,original,3,other errors %,0.00
+load,100,original,all,requests,289197
+load,100,original,all,ok,136264
+load,100,original,all,ok per second,757.02
+load,100,original,all,p50 ms,13.50
+load,100,original,all,p95 ms,23.30
+load,100,original,all,503 %,52.88
+load,100,original,all,other errors,0
+load,100,original,all,other errors %,0.00
+load,100,current,1,requests,119102
+load,100,current,1,ok,68362
+load,100,current,1,ok per second,1139.37
+load,100,current,1,p50 ms,9.40
+load,100,current,1,p95 ms,16.40
+load,100,current,1,503 %,42.60
+load,100,current,1,other errors,0
+load,100,current,1,other errors %,0.00
+load,100,current,2,requests,119549
+load,100,current,2,ok,68782
+load,100,current,2,ok per second,1146.37
+load,100,current,2,p50 ms,9.30
+load,100,current,2,p95 ms,16.40
+load,100,current,2,503 %,42.47
+load,100,current,2,other errors,0
+load,100,current,2,other errors %,0.00
+load,100,current,3,requests,118359
+load,100,current,3,ok,67615
+load,100,current,3,ok per second,1126.92
+load,100,current,3,p50 ms,9.50
+load,100,current,3,p95 ms,16.70
+load,100,current,3,503 %,42.87
+load,100,current,3,other errors,0
+load,100,current,3,other errors %,0.00
+load,100,current,all,requests,357010
+load,100,current,all,ok,204759
+load,100,current,all,ok per second,1137.55
+load,100,current,all,p50 ms,9.40
+load,100,current,all,p95 ms,16.50
+load,100,current,all,503 %,42.65
+load,100,current,all,other errors,0
+load,100,current,all,other errors %,0.00
+loops,1,current,1,runs,30
+loops,1,current,1,failed,0
+loops,1,current,1,p50 ms,961.41
+loops,1,current,1,p95 ms,1008.42
+loops,1,current,2,runs,30
+loops,1,current,2,failed,0
+loops,1,current,2,p50 ms,936.53
+loops,1,current,2,p95 ms,1009.39
+loops,1,current,3,runs,30
+loops,1,current,3,failed,0
+loops,1,current,3,p50 ms,938.75
+loops,1,current,3,p95 ms,990.06
+loops,1,current,all,runs,90
+loops,1,current,all,failed,0
+loops,1,current,all,p50 ms,948.19
+loops,1,current,all,p95 ms,1008.42
+loops,1,unrolling-on,1,runs,30
+loops,1,unrolling-on,1,failed,0
+loops,1,unrolling-on,1,p50 ms,756.65
+loops,1,unrolling-on,1,p95 ms,763.07
+loops,1,unrolling-on,2,runs,30
+loops,1,unrolling-on,2,failed,0
+loops,1,unrolling-on,2,p50 ms,751.15
+loops,1,unrolling-on,2,p95 ms,758.89
+loops,1,unrolling-on,3,runs,30
+loops,1,unrolling-on,3,failed,0
+loops,1,unrolling-on,3,p50 ms,752.58
+loops,1,unrolling-on,3,p95 ms,756.86
+loops,1,unrolling-on,all,runs,90
+loops,1,unrolling-on,all,failed,0
+loops,1,unrolling-on,all,p50 ms,753.57
+loops,1,unrolling-on,all,p95 ms,761.77
+coldstart,1,after-snapshot,all,p50 ms change % from before-snapshot,-43.9
+coldstart,1,current,all,p50 ms change % from original,-54.0
+load,10,current,all,ok per second change % from original,47.6
+load,50,current,all,ok per second change % from original,49.3
+load,100,current,all,ok per second change % from original,50.3
+loops,1,current,all,p50 ms change % from unrolling-on,25.8

@@ -3,3 +3,5 @@ smoke/
 # Scratch output of run.sh
 results/compose.log
 results/k6.log
+# Names of programs on the machine
+results/processes.csv

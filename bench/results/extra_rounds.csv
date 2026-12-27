@@ -1,0 +1,6 @@
+experiment,reason
+coldstart,"A. Cold start, after-snapshot: p95 ms is 2.22, 2.52, 2.31 in the rounds"
+coldstart,"A. Cold start, control: p50 ms is 0.15, 0.17, 0.15 in the rounds"
+coldstart,"A. Cold start, control: p95 ms is 0.17, 0.21, 0.17 in the rounds"
+parallel,"B. Parallel calls to one function, original: failed % is 43.80, 38.40, 40.80 in the rounds"
+logs,"C. Live log lines, original: delivered % is 10.70, 9.95, 9.20 in the rounds"
