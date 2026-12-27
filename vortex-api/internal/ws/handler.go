@@ -18,6 +18,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/vortex/vortex-api/internal/api"
+	"github.com/vortex/vortex-api/internal/tracing"
 )
 
 // Handler manages WebSocket connections for log streaming.
@@ -81,6 +82,7 @@ func (h *Handler) HandleTicket(w http.ResponseWriter, r *http.Request) {
 		api.WriteError(w, http.StatusBadRequest, "Invalid function ID", nil)
 		return
 	}
+	tracing.SetFunctionID(r.Context(), functionID)
 	if h.tickets == nil {
 		api.WriteJSON(w, http.StatusOK, TicketResponse{})
 		return

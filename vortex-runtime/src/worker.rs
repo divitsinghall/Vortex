@@ -145,7 +145,7 @@ impl VortexWorker {
     ///
     /// Returns an error if the runtime setup script fails.
     pub fn new() -> Result<Self> {
-        Self::new_with_redis(None, None, Limits::default())
+        Self::new_with_redis(None, None, None, Limits::default())
     }
 
     /// Create a new VortexWorker with optional Redis Pub/Sub support.
@@ -157,6 +157,7 @@ impl VortexWorker {
     ///
     /// * `redis_client` - Optional Redis client for pub/sub
     /// * `function_id` - Optional function ID for the Redis channel name
+    /// * `trace_id` - Optional trace ID that is added to every log
     ///
     /// # Architecture: Non-blocking Redis Publishing
     ///
@@ -169,10 +170,12 @@ impl VortexWorker {
     pub fn new_with_redis(
         redis_client: Option<redis::Client>,
         function_id: Option<String>,
+        trace_id: Option<String>,
         limits: Limits,
     ) -> Result<Self> {
         // Create shared log storage that ops can write to
-        let log_storage: LogStorage = Rc::new(RefCell::new(LogBuffer::new(limits.max_log_bytes)));
+        let log_storage: LogStorage =
+            Rc::new(RefCell::new(LogBuffer::new(limits.max_log_bytes, trace_id)));
 
         // Create Redis publisher state (initially None)
         let redis_pub_state: RedisPublisherState = Rc::new(RefCell::new(None));

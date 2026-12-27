@@ -16,6 +16,8 @@ services:
       VORTEX_RUNTIME_PATH: /usr/local/bin/vortex-runtime
       # Optional. Set it in the shell or in a .env file next to this one.
       VORTEX_API_TOKEN: ${VORTEX_API_TOKEN:-}
+      # Tracing is off when this is empty
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
     depends_on:
       minio:
         condition: service_healthy
@@ -117,6 +119,18 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+    restart: unless-stopped
+    networks:
+      - vortex-network
+
+  # Optional: OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318 docker compose --profile tracing up
+  jaeger:
+    profiles: [ "tracing" ]
+    image: jaegertracing/jaeger:2.23.0@sha256:3823829974ccfc2485d2e48b165579091f32295022ae80ca49704e2f4834116e
+    container_name: vortex-jaeger
+    # Local only, because Jaeger has no login. Traces are kept in memory.
+    ports:
+      - "127.0.0.1:16686:16686"
     restart: unless-stopped
     networks:
       - vortex-network

@@ -26,6 +26,7 @@ import (
 	"github.com/vortex/vortex-api/internal/api"
 	"github.com/vortex/vortex-api/internal/runner"
 	"github.com/vortex/vortex-api/internal/store"
+	"github.com/vortex/vortex-api/internal/tracing"
 	"github.com/vortex/vortex-api/internal/ws"
 )
 
@@ -65,6 +66,15 @@ func main() {
 	// Handle graceful shutdown
 	sigChan := make(chan os.Signal, 1)
 	signal.Notify(sigChan, syscall.SIGINT, syscall.SIGTERM)
+
+	// The API works without tracing, so an error here does not stop it
+	tracingOn, stopTracing, err := tracing.Setup(ctx)
+	if err != nil {
+		log.Printf("Warning: tracing is off: %v", err)
+	}
+	if tracingOn {
+		log.Println("Tracing: on")
+	}
 
 	// Initialize storage layer (with retry logic for MinIO startup)
 	log.Println("Connecting to MinIO...")
@@ -141,6 +151,13 @@ func main() {
 		log.Printf("Server forced to shutdown: %v", err)
 	}
 
+	// A short limit, because the collector may be missing and Docker may soon stop the process
+	tracingCtx, tracingCancel := context.WithTimeout(context.Background(), 500*time.Millisecond)
+	defer tracingCancel()
+	if err := stopTracing(tracingCtx); err != nil {
+		log.Printf("Some traces were not sent: %v", err)
+	}
+
 	log.Println("Server stopped")
 }
 
@@ -155,6 +172,7 @@ func newRouter(handler *api.Handler, wsHandler *ws.Handler, apiToken string, res
 
 	// Only the REST routes, because a log stream stays open for as long as the client wants
 	r.Group(func(r chi.Router) {
+		r.Use(tracing.Middleware)
 		r.Use(middleware.Timeout(restTimeout))
 		// No token, because the container health check calls it
 		r.Get("/health", handler.HandleHealth)

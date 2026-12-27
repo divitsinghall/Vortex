@@ -34,6 +34,9 @@ pub struct LogEntry {
     pub level: String,
     /// The log message content
     pub message: String,
+    /// The trace of the API request, if tracing is on
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trace_id: Option<String>,
 }
 
 impl LogEntry {
@@ -43,6 +46,7 @@ impl LogEntry {
             timestamp: Utc::now(),
             level,
             message,
+            trace_id: None,
         }
     }
 }
@@ -54,15 +58,18 @@ const LOG_ENTRY_OVERHEAD: usize = 100;
 /// The logs of one run, up to a maximum size.
 pub struct LogBuffer {
     pub entries: Vec<LogEntry>,
+    /// Added to every entry
+    trace_id: Option<String>,
     max_bytes: usize,
     used_bytes: usize,
     truncated: bool,
 }
 
 impl LogBuffer {
-    pub fn new(max_bytes: usize) -> Self {
+    pub fn new(max_bytes: usize, trace_id: Option<String>) -> Self {
         Self {
             entries: Vec::new(),
+            trace_id,
             max_bytes,
             used_bytes: 0,
             truncated: false,
@@ -90,6 +97,7 @@ impl LogBuffer {
             entry = LogEntry::new("warn".to_string(), message);
         }
 
+        entry.trace_id = self.trace_id.clone();
         self.entries.push(entry.clone());
         Some(entry)
     }
@@ -188,7 +196,7 @@ mod tests {
 
     #[test]
     fn test_empty_logs_use_up_the_limit() {
-        let mut logs = LogBuffer::new(1000);
+        let mut logs = LogBuffer::new(1000, None);
         for _ in 0..50 {
             logs.add("log".to_string(), String::new());
         }

@@ -10,6 +10,10 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"go.opentelemetry.io/otel/codes"
+
+	"github.com/vortex/vortex-api/internal/tracing"
 )
 
 // ExecutionResult is the JSON that vortex-runtime prints.
@@ -26,6 +30,7 @@ type LogEntry struct {
 	Timestamp string `json:"timestamp"`
 	Level     string `json:"level"`
 	Message   string `json:"message"`
+	TraceID   string `json:"trace_id,omitempty"` // empty when tracing is off
 }
 
 // Errors that the API turns into specific status codes.
@@ -81,14 +86,11 @@ func NewProcessRunner(cfg ProcessRunnerConfig) *ProcessRunner {
 //
 // An error in the script is not a Go error. It is reported in ExecutionResult.Error.
 func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*ExecutionResult, error) {
-	// Fail at once when every slot is taken, so waiting calls cannot pile up
-	select {
-	case r.semaphore <- struct{}{}:
-		defer func() { <-r.semaphore }()
-	default:
+	if !r.getSlot(ctx) {
 		log.Printf("Worker pool full, rejecting execution for function %s", functionID)
 		return nil, ErrCapacityExceeded
 	}
+	defer func() { <-r.semaphore }()
 
 	// The process is killed when this context ends
 	execCtx, cancel := context.WithTimeout(ctx, r.defaultTimeout)
@@ -98,6 +100,9 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 	args := []string{"-"}
 	if r.redisURL != "" {
 		args = append(args, "--redis-url", r.redisURL, "--function-id", functionID)
+	}
+	if traceID := tracing.TraceID(ctx); traceID != "" {
+		args = append(args, "--trace-id", traceID)
 	}
 	cmd := exec.CommandContext(execCtx, r.binaryPath, args...)
 
@@ -116,7 +121,13 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 	log.Printf("Executing function %s via %s", functionID, r.binaryPath)
 	startTime := time.Now()
 
+	_, span := tracing.Start(ctx, "run process")
 	err := cmd.Run()
+	if err != nil {
+		// Without the error, because it can hold output of the process
+		span.SetStatus(codes.Error, "")
+	}
+	span.End()
 	elapsed := time.Since(startTime)
 
 	if stdout.exceeded || stderr.exceeded {
@@ -150,6 +161,21 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 	}
 
 	return &result, nil
+}
+
+// getSlot takes a worker slot if one is free. The caller must give it back.
+func (r *ProcessRunner) getSlot(ctx context.Context) bool {
+	_, span := tracing.Start(ctx, "get slot")
+	defer span.End()
+
+	// Fails at once when every slot is taken, so waiting calls cannot pile up
+	select {
+	case r.semaphore <- struct{}{}:
+		return true
+	default:
+		span.SetStatus(codes.Error, "")
+		return false
+	}
 }
 
 // CurrentWorkers returns the number of currently running executions.

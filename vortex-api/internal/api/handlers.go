@@ -10,8 +10,10 @@ import (
 
 	"github.com/go-chi/chi/v5"
 	"github.com/google/uuid"
+	"go.opentelemetry.io/otel/codes"
 
 	"github.com/vortex/vortex-api/internal/runner"
+	"github.com/vortex/vortex-api/internal/tracing"
 )
 
 // FunctionStore saves and loads function code.
@@ -95,6 +97,7 @@ func (h *Handler) HandleDeploy(w http.ResponseWriter, r *http.Request) {
 
 	// Generate unique function ID
 	functionID := uuid.New().String()
+	tracing.SetFunctionID(ctx, functionID)
 
 	// Store function in MinIO
 	if err := h.Store.SaveFunction(ctx, functionID, req.Code); err != nil {
@@ -126,49 +129,65 @@ func (h *Handler) HandleExecute(w http.ResponseWriter, r *http.Request) {
 	// Extract function ID from URL
 	functionID := chi.URLParam(r, "functionID")
 	if !IsFunctionID(functionID) {
+		tracing.SetOutcome(ctx, "invalid_id")
 		WriteError(w, http.StatusBadRequest, "Invalid function ID", nil)
 		return
 	}
+	tracing.SetFunctionID(ctx, functionID)
 
-	// Check if function exists
-	exists, err := h.Store.FunctionExists(ctx, functionID)
+	loadCtx, loadSpan := tracing.Start(ctx, "load code")
+	// For the early returns. A second End does nothing.
+	defer loadSpan.End()
+
+	exists, err := h.Store.FunctionExists(loadCtx, functionID)
 	if err != nil {
+		loadSpan.SetStatus(codes.Error, "")
+		tracing.SetOutcome(ctx, "storage_error")
 		WriteError(w, http.StatusInternalServerError, "Failed to check function", err)
 		return
 	}
 	if !exists {
+		tracing.SetOutcome(ctx, "not_found")
 		WriteError(w, http.StatusNotFound, "Function not found", nil)
 		return
 	}
 
-	// Get function code from MinIO
-	code, err := h.Store.GetFunction(ctx, functionID)
+	code, err := h.Store.GetFunction(loadCtx, functionID)
 	if err != nil {
+		loadSpan.SetStatus(codes.Error, "")
+		tracing.SetOutcome(ctx, "storage_error")
 		WriteError(w, http.StatusInternalServerError, "Failed to retrieve function", err)
 		return
 	}
+	loadSpan.End()
 
 	// Execute through Rust runtime
 	result, err := h.Runner.Execute(ctx, functionID, code)
 	if err != nil {
 		// Handle specific error types
 		if errors.Is(err, runner.ErrCapacityExceeded) {
+			tracing.SetOutcome(ctx, "at_capacity")
 			WriteError(w, http.StatusServiceUnavailable, "Server at capacity, try again later", err)
 			return
 		}
 		if errors.Is(err, runner.ErrTimeout) {
+			tracing.SetOutcome(ctx, "timeout")
 			WriteError(w, http.StatusGatewayTimeout, "Function execution timed out", err)
 			return
 		}
 		if errors.Is(err, runner.ErrOutputTooLarge) {
+			tracing.SetOutcome(ctx, "output_too_large")
 			WriteError(w, http.StatusUnprocessableEntity, "Function output is too large", err)
 			return
 		}
+		tracing.SetOutcome(ctx, "runtime_error")
 		WriteError(w, http.StatusInternalServerError, "Execution failed", err)
 		return
 	}
 
+	tracing.SetExecutionTime(ctx, result.ExecutionTimeMs)
 	if result.Error != "" {
+		tracing.SetOutcome(ctx, "script_error")
 		WriteJSON(w, http.StatusUnprocessableEntity, ScriptErrorResponse{
 			ErrorResponse: ErrorResponse{
 				Error:   http.StatusText(http.StatusUnprocessableEntity),
@@ -181,7 +200,7 @@ func (h *Handler) HandleExecute(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Return execution result
+	tracing.SetOutcome(ctx, "success")
 	WriteJSON(w, http.StatusOK, ExecuteResponse{
 		Output:          result.Output,
 		Logs:            result.Logs,
