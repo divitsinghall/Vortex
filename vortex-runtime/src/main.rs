@@ -1,8 +1,5 @@
-//! Vortex Runtime CLI
-//!
-//! This binary executes JavaScript files through the VortexWorker and outputs
-//! the execution result as JSON to stdout. It is designed to be invoked by
-//! the Vortex API (Go) for function execution.
+//! Command line program that runs one script and prints the result as JSON.
+//! The API starts it once for every call.
 //!
 //! Usage:
 //!   vortex-runtime <path-to-js-file> [options]
@@ -12,6 +9,7 @@
 //! Options:
 //!   --redis-url <url>    Redis URL for real-time log streaming (e.g., redis://localhost:6379)
 //!   --function-id <id>   Function ID for Redis channel name (logs:<function_id>)
+//!   --trace-id <id>      Trace ID to add to every log line
 //!   --max-heap-mb <n>    V8 heap limit in MB (default: 128)
 //!   --max-log-bytes <n>  Limit on the total size of the logs (default: 1048576)
 //!
@@ -35,7 +33,7 @@ use deno_core::v8::V8;
 use serde::Serialize;
 use vortex_runtime::{Limits, LogEntry, VortexWorker};
 
-/// CLI output structure matching what the Go API expects.
+/// Must match ExecutionResult in the API.
 #[derive(Serialize)]
 struct CliOutput {
     output: Option<serde_json::Value>,
@@ -45,12 +43,14 @@ struct CliOutput {
     execution_time_ms: u64,
 }
 
-/// Log entry for CLI output (simpler format without chrono serialization issues).
+/// A log line with its time as text.
 #[derive(Serialize)]
 struct LogEntryOutput {
     timestamp: String,
     level: String,
     message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    trace_id: Option<String>,
 }
 
 impl From<LogEntry> for LogEntryOutput {
@@ -59,19 +59,19 @@ impl From<LogEntry> for LogEntryOutput {
             timestamp: entry.timestamp.to_rfc3339(),
             level: entry.level,
             message: entry.message,
+            trace_id: entry.trace_id,
         }
     }
 }
 
-/// Parsed CLI arguments
 struct CliArgs {
     file_path: String,
     redis_url: Option<String>,
     function_id: Option<String>,
+    trace_id: Option<String>,
     limits: Limits,
 }
 
-/// Parses the value of a limit flag
 fn parse_limit(name: &str, value: &str) -> Result<usize> {
     let limit = value
         .parse()
@@ -84,7 +84,6 @@ fn parse_limit(name: &str, value: &str) -> Result<usize> {
     Ok(limit)
 }
 
-/// Parse command line arguments
 fn parse_args() -> Result<CliArgs> {
     let args: Vec<String> = env::args().collect();
 
@@ -96,6 +95,7 @@ fn parse_args() -> Result<CliArgs> {
              Options:\n  \
                --redis-url <url>    Redis URL for real-time log streaming\n  \
                --function-id <id>   Function ID for Redis channel name\n  \
+               --trace-id <id>      Trace ID to add to every log line\n  \
                --max-heap-mb <n>    V8 heap limit in MB (default: 128)\n  \
                --max-log-bytes <n>  Limit on the total size of the logs (default: 1048576)",
             args.first().map(|s| s.as_str()).unwrap_or("vortex-runtime")
@@ -105,9 +105,9 @@ fn parse_args() -> Result<CliArgs> {
     let file_path = args[1].clone();
     let mut redis_url: Option<String> = None;
     let mut function_id: Option<String> = None;
+    let mut trace_id: Option<String> = None;
     let mut limits = Limits::default();
 
-    // Parse optional arguments
     let mut i = 2;
     while i < args.len() {
         match args[i].as_str() {
@@ -125,6 +125,14 @@ fn parse_args() -> Result<CliArgs> {
                     i += 2;
                 } else {
                     return Err(anyhow!("--function-id requires a value"));
+                }
+            }
+            "--trace-id" => {
+                if i + 1 < args.len() {
+                    trace_id = Some(args[i + 1].clone());
+                    i += 2;
+                } else {
+                    return Err(anyhow!("--trace-id requires a value"));
                 }
             }
             "--max-heap-mb" => {
@@ -153,6 +161,7 @@ fn parse_args() -> Result<CliArgs> {
         file_path,
         redis_url,
         function_id,
+        trace_id,
         limits,
     })
 }
@@ -160,6 +169,10 @@ fn parse_args() -> Result<CliArgs> {
 // deno_core only supports a single-threaded Tokio runtime
 #[tokio::main(flavor = "current_thread")]
 async fn main() {
+    // When the container is out of memory, Linux then stops this process and not the API.
+    // Other systems do not have this file, so an error is ignored.
+    let _ = fs::write("/proc/self/oom_score_adj", "1000");
+
     // This optimization removes the check that lets V8 stop some endless loops
     V8::set_flags_from_string("--no-turboshaft-loop-unrolling");
 
@@ -170,7 +183,6 @@ async fn main() {
 }
 
 async fn run() -> Result<()> {
-    // Parse command line arguments
     let cli_args = parse_args()?;
 
     let code = if cli_args.file_path == "-" {
@@ -180,7 +192,6 @@ async fn run() -> Result<()> {
             .map_err(|e| anyhow!("Failed to read file '{}': {}", cli_args.file_path, e))?
     };
 
-    // Create Redis client if URL is provided
     let redis_client = if let Some(ref url) = cli_args.redis_url {
         Some(
             redis::Client::open(url.as_str())
@@ -190,17 +201,19 @@ async fn run() -> Result<()> {
         None
     };
 
-    // Create worker with optional Redis support
-    let mut worker =
-        VortexWorker::new_with_redis(redis_client, cli_args.function_id, cli_args.limits)
-            .map_err(|e| anyhow!("Failed to initialize runtime: {e}"))?;
+    let mut worker = VortexWorker::new_with_redis(
+        redis_client,
+        cli_args.function_id,
+        cli_args.trace_id,
+        cli_args.limits,
+    )
+    .map_err(|e| anyhow!("Failed to initialize runtime: {e}"))?;
 
     let result = worker.run(&code).await;
 
     // The process exits after this function, which would cut off the publish thread
     worker.flush_logs().await;
 
-    // Convert to CLI output format
     let output = CliOutput {
         output: result.output,
         error: result.error,
@@ -208,7 +221,6 @@ async fn run() -> Result<()> {
         execution_time_ms: result.execution_time_ms,
     };
 
-    // Output JSON to stdout
     let json =
         serde_json::to_string(&output).map_err(|e| anyhow!("Failed to serialize output: {e}"))?;
 

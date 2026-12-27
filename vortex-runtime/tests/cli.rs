@@ -252,3 +252,19 @@ fn code_can_be_read_from_stdin() {
     assert_eq!(output.status.code(), Some(0));
     assert_eq!(parse_stdout(&output)["output"], "from stdin");
 }
+
+#[test]
+fn trace_id_is_added_to_every_log() {
+    let code = "console.log('a'); console.log('b'); console.log('c');";
+    let flags = ["--trace-id", "abc123", "--max-log-bytes", "250"];
+    let result = parse_stdout(&run_script_with_flags("trace", code, &flags));
+    let logs = result["logs"].as_array().unwrap();
+    // Two lines, plus the line saying logs were truncated
+    assert_eq!(logs.len(), 3);
+    for log in logs {
+        assert_eq!(log["trace_id"], "abc123");
+    }
+
+    let result = parse_stdout(&run_script("no-trace", code));
+    assert!(result["logs"][0].get("trace_id").is_none());
+}

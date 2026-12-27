@@ -1,514 +1,185 @@
-<div align="center">
+# Vortex
 
-# ⚡ Vortex
+[![CI](https://github.com/divitsinghall/Vortex/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/divitsinghall/Vortex/actions/workflows/ci.yml)
 
-### A Serverless JavaScript Runner Built with Go, Rust and V8
+Vortex stores JavaScript functions and runs them when you call them over HTTP. Each call runs in its own process with its own V8 isolate, and its console output appears live in a dashboard.
 
-[![Rust](https://img.shields.io/badge/Rust-000000?style=flat-square&logo=rust&logoColor=white)](https://www.rust-lang.org/)
-[![Go](https://img.shields.io/badge/Go-00ADD8?style=flat-square&logo=go&logoColor=white)](https://golang.org/)
-[![V8](https://img.shields.io/badge/V8-4285F4?style=flat-square&logo=v8&logoColor=white)](https://v8.dev/)
-[![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)](https://www.docker.com/)
-[![Redis](https://img.shields.io/badge/Redis-DC382D?style=flat-square&logo=redis&logoColor=white)](https://redis.io/)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=flat-square)](LICENSE)
+![The dashboard after running a function](docs/dashboard.png)
 
-Vortex stores JavaScript functions and runs them on demand. Each call runs in its own operating system process with its own V8 isolate, embedded in a Rust program.
+## Quick start
 
-[Quick Start](#-quick-start) • [Architecture](#-architecture) • [Features](#-key-features) • [Documentation](#-usage-guide) • [Engineering](#-engineering-decisions)
-
-</div>
-
----
-
-## 🎯 What is Vortex?
-
-Vortex is a complete serverless platform inspired by Cloudflare Workers and AWS Lambda@Edge, built from scratch to demonstrate:
-
-- **Process per Call**: Each call starts a new process with its own V8 isolate, so calls share no memory
-- **Go Control Plane**: HTTP API orchestration with concurrent worker pools
-- **Real-Time Observability**: Redis Pub/Sub log streaming via WebSocket
-- **Unified Deployment**: Multi-stage Docker builds packaging Rust and Go binaries
-
-```
-User Code → Go API → MinIO Storage → Rust V8 Runtime → JSON Response
-                  ↓
-            Redis Pub/Sub → WebSocket → Real-Time Dashboard
-```
-
----
-
-## 📐 Architecture
-
-```mermaid
-flowchart TB
-    subgraph Client["Client Layer"]
-        CLI["vortex-cli<br/>(Go + Cobra)"]
-        Web["vortex-web<br/>(Next.js Dashboard)"]
-    end
-
-    subgraph ControlPlane["Control Plane"]
-        API["vortex-api<br/>(Go + Chi Router)"]
-        WS["WebSocket Handler"]
-    end
-
-    subgraph Storage["Storage Layer"]
-        MinIO["MinIO<br/>(S3-Compatible)"]
-        Redis["Redis<br/>(Pub/Sub)"]
-    end
-
-    subgraph Runtime["Execution Layer"]
-        Runner["Process Runner<br/>(os/exec)"]
-        V8["vortex-runtime<br/>(Rust + V8 Isolates)"]
-    end
-
-    CLI --> |HTTP POST /deploy| API
-    CLI --> |HTTP POST /execute| API
-    Web --> |REST API| API
-    Web --> |WebSocket /ws| WS
-
-    API --> |Store Code| MinIO
-    API --> |Spawn Process| Runner
-    Runner --> |Execute| V8
-    V8 --> |Publish Logs| Redis
-    WS --> |Subscribe| Redis
-    
-    V8 --> |JSON Result| Runner
-    Runner --> |Response| API
-```
-
----
-
-## ✨ Key Features
-
-### ⚡ V8 Startup Snapshot
-
-`build.rs` runs `bootstrap.js` once at build time and saves the V8 heap to a file. Each new process loads that file instead of running the setup code again:
-
-```rust
-let runtime = JsRuntime::new(RuntimeOptions {
-    startup_snapshot: Some(STARTUP_SNAPSHOT),
-    ..Default::default()
-});
-```
-
-### 🔒 Sandboxing
-
-Each function executes in an isolated V8 context via `deno_core`. Memory is completely separated between invocations:
-
-- No shared state between functions
-- No filesystem access (unless explicitly granted)
-- No network access (controlled via ops)
-- Fixed time limit of 5 seconds per call, including time spent waiting
-
-The runtime also limits what one call can use:
-
-| Limit | Default | Flag |
-|-------|---------|------|
-| V8 heap | 128 MB | `--max-heap-mb` |
-| Total log size | 1 MB | `--max-log-bytes` |
-
-A script that reaches the heap limit fails with `memory limit exceeded`. V8 needs some spare memory to stop the script, so the heap can briefly grow to twice the limit. One very large allocation, such as `new Array(5e7).fill(1)`, can still make V8 abort the process.
-
-The buffers behind typed arrays (`Uint8Array` and similar) are stored outside the V8 heap, so the heap limit does not count them. Set a memory limit on the container as well.
-
-Known limit: in script errors, column numbers on line 1 are 14 too high, because the runtime places the code inside an async function. Line numbers and all other columns are correct.
-
-### 🌊 Real-Time Observability
-
-Console output streams to your terminal in real-time via Redis Pub/Sub:
-
-```
-┌─────────────┐    ┌─────────────┐    ┌─────────────┐
-│  V8 Runtime │───▶│    Redis    │───▶│  WebSocket  │
-│ console.log │    │   Pub/Sub   │    │   Client    │
-└─────────────┘    └─────────────┘    └─────────────┘
-```
-
-### 🚀 Unified Deployment
-
-A single Docker image contains both the Go API and Rust runtime, enabling `os/exec` subprocess communication:
-
-```dockerfile
-# Multi-stage build: Rust + Go → debian-slim
-FROM rust:1.88.0-bookworm AS rust-builder
-FROM golang:1.22-bookworm AS go-builder
-FROM debian:bookworm-slim AS runtime
-COPY --from=rust-builder /vortex-runtime /usr/local/bin/
-COPY --from=go-builder /vortex-api /usr/local/bin/
-```
-
-### ⏱️ Async Concurrency
-
-The `op_sleep` Tokio integration prevents `setTimeout`/`setInterval` from blocking the event loop:
-
-```javascript
-// This doesn't block the V8 thread
-await new Promise(resolve => setTimeout(resolve, 1000));
-console.log("Non-blocking timer!");
-```
-
----
-
-## 🚀 Quick Start
-
-### Prerequisites
-
-- [Docker](https://www.docker.com/) & [Docker Compose](https://docs.docker.com/compose/)
-- [Go 1.22+](https://golang.org/) (for CLI)
-
-### One-Command Deployment
+You need Docker. The first build takes several minutes.
 
 ```bash
-# Clone the repository
 git clone https://github.com/divitsinghall/Vortex.git
 cd Vortex
-
-# Start the entire platform
-docker compose up --build
-
-# Services:
-#   - API:      http://localhost:8080
-#   - Frontend: http://localhost:3000
-#   - MinIO:    http://localhost:9001
+docker compose up --build -d
 ```
 
-### Install the CLI
+Open http://localhost:3000 and click Run. If your machine already runs Redis on port 6379, start with `REDIS_PORT=6380 docker compose up --build -d`.
+
+To use the command line instead, you need Go 1.21 or newer, which downloads Go 1.27.5 by itself:
 
 ```bash
 cd vortex-cli
 go build -o vortex .
-
-# Add to PATH (optional)
-sudo mv vortex /usr/local/bin/
-# Or create an alias
-alias vortex="$(pwd)/vortex"
+./vortex init                # writes a sample index.js
+./vortex deploy index.js     # prints a function ID
+./vortex run <function_id>
 ```
 
----
-
-## 📖 Usage Guide
-
-### 1. Initialize a Function
+Or call the API directly:
 
 ```bash
-$ vortex init
-
- __     __         _            
- \ \   / /__  _ __| |_ _____  __
-  \ \ / / _ \| '__| __/ _ \ \/ /
-   \ V / (_) | |  | ||  __/>  < 
-    \_/ \___/|_|   \__\___/_/\_\
-
-→ Initializing new Vortex function...
-✓ Created index.js
-→ Next steps:
-  1. Edit index.js to add your logic
-  2. Deploy with: vortex deploy index.js
+curl -X POST http://localhost:8080/deploy \
+  -H "Content-Type: application/json" \
+  -d '{"code": "console.log(\"hi\"); return 1 + 2;"}'
+curl -X POST http://localhost:8080/execute/<function_id>
 ```
 
-### 2. Write Your Function
+`docker compose down` stops everything. Add `-v` to also delete the stored functions.
 
-```javascript
-// index.js
-console.log("🚀 Function starting...");
+## How it works
 
-// Top-level await works
-await new Promise(resolve => setTimeout(resolve, 100));
-
-// Perform computation
-const result = {
-    message: "Hello from Vortex!",
-    timestamp: new Date().toISOString(),
-    computed: Array.from({ length: 5 }, (_, i) => i * i),
-};
-
-console.log("Result:", JSON.stringify(result, null, 2));
-
-// Return data to the caller
-return result;
+```mermaid
+flowchart LR
+    CLI[CLI, Go] --> API
+    Browser --> Web[Dashboard server, Next.js]
+    Web --> API[API, Go]
+    API -->|code| MinIO[(MinIO)]
+    API -->|starts one per call| Runtime[Runtime, Rust and V8]
+    Runtime -->|log lines| Redis[(Redis Pub/Sub)]
+    Redis --> API
+    API -->|WebSocket| Browser
 ```
 
-### 3. Deploy
+One call to `POST /execute/{id}`:
 
-```bash
-$ vortex deploy index.js
+1. The API checks the token, if one is set, and the form of the function ID.
+2. It loads the code from MinIO. An unknown function gets a 404.
+3. It takes one of 10 slots. If all are in use, the caller gets a 503 at once.
+4. It starts `vortex-runtime`, sends the code over stdin, and passes no environment variables.
+5. The runtime loads a V8 snapshot that already contains `console` and the timers, then runs the code inside an async function, so `await` and `return` work at the top level.
+6. Each console line goes to Redis, and the API forwards it to the browsers that are listening.
+7. The runtime prints the result and all logs as JSON and exits. The API returns them to the caller.
 
-→ Deploying index.js (342 bytes)...
-✓ Function deployed successfully!
+## Limits
 
-Function ID: a1b2c3d4-e5f6-7890-abcd-ef1234567890
+| What | Limit | What the caller sees |
+|---|---|---|
+| Time per call, including process start | 5 s | 504 |
+| Calls at once | 10 | 503 |
+| V8 heap per call | 128 MB | 422, `memory limit exceeded` |
+| Logs per call | 1 MB | later lines are dropped, and one line says so |
+| Result and logs as JSON | 10 MB | 422 |
+| Deploy request | 1 MB | 413 |
+| Memory of the backend container | 2 GB | the script is stopped and the call gets a 500 |
+| Processes and threads in the backend container | 256 | |
 
-Run your function with:
-  vortex run a1b2c3d4-e5f6-7890-abcd-ef1234567890
-```
+Typed arrays are stored outside the V8 heap, so only the container limit stops a script that fills them. The runtime marks itself as the first process for Linux to stop, so the API keeps running. The end-to-end test checks this with 10 such scripts at once.
 
-### 4. Execute
+## Security model
 
-```bash
-$ vortex run a1b2c3d4-e5f6-7890-abcd-ef1234567890
+- **Not for untrusted public use.** Scripts have no file, network or process functions. But the runtimes share one container and one user with the API, so a bug in V8 could expose the API, the stored code and the credentials.
+- **The API token is optional.** Set `VORTEX_API_TOKEN` before `docker compose up`, and in the shell where you use the CLI. There is one token for everyone and no user accounts.
+- **The dashboard has no login.** Its server adds the token to its calls, so the browser never gets it. Anyone who can open the dashboard can run code.
+- **Every published port is bound to 127.0.0.1**, because of the two points above, and because MinIO uses its default password and Redis has none.
+- **Live logs need a ticket when a token is set.** A browser cannot send a token with a WebSocket. A ticket works once, for one function, for 30 seconds. Tickets are kept in memory, so this works with one API server only.
 
-→ Executing function a1b2c3d4-e5f6-7890-abcd-ef1234567890...
+## Benchmarks
 
-📋 Console Output:
-
-  [log] 🚀 Function starting...
-  [log] Result: {
-    "message": "Hello from Vortex!",
-    "timestamp": "2024-12-15T17:30:00.000Z",
-    "computed": [0, 1, 4, 9, 16]
-  }
-
-📦 Return Value:
-
-  {
-    "message": "Hello from Vortex!",
-    "timestamp": "2024-12-15T17:30:00.000Z",
-    "computed": [0, 1, 4, 9, 16]
-  }
-
-⏱  Executed in 142ms
-```
-
----
-
-## 🔬 Engineering Decisions
-
-### Why One Process per Call?
-
-Each call runs in its own process with its own V8 isolate. A crash or a memory leak ends with that process, and calls share no memory. The cost is that every call has to start a process. Many isolates in one process would start faster, but they would be separated only by V8.
-
-All calls run inside the one backend container, so they share its file system, network and memory limit.
-
-### Snapshot and Base Image
-
-The snapshot contains only the JavaScript setup code. The runtime connects to Redis after the snapshot loads. The backend image uses Debian and not Alpine, because the V8 library needs glibc.
-
----
-
-## 📊 Benchmarks
-
-Measured on one laptop (Apple M5 Pro) with Docker, not with production traffic. "Original" is the code before the reliability fixes.
+One laptop (Apple M5 Pro) with Docker, not production traffic. "Original" is the code before the reliability fixes. "Current" is commit `01d1ebf`, which is older than the Go 1.27 update, the container limits and tracing.
 
 | | Original | Current |
 |---|---:|---:|
-| Cold start, p50 | 3.69 ms | 1.70 ms |
+| Runtime process, start to exit, p50 | 3.69 ms | 1.70 ms |
 | Failed calls, 10 at a time to one function | 39.88% | 0.00% |
 | Live log lines delivered | 10.07% | 100.00% |
 | Successful calls per second, 10 clients | 821.43 | 1,212.08 |
 | Successful calls per second, 100 clients | 757.02 | 1,137.55 |
 | Calls rejected with 503, 100 clients | 52.88% | 42.65% |
 
-- **Cold start** is the runtime process from start to exit for `return 1`, not a full API call. Loading the V8 snapshot lowers it by 44%, measured on the commits just before and after that change.
-- **Load** uses the function `return 1`, with one function per client. The API has 10 slots and answers 503 when they are all in use. A client waits 100 ms after each 503.
-- **A cost:** V8 loop unrolling is turned off, because it can stop the heap limit from ending an endless loop. A script made of small loops takes 26% longer, which is close to the worst case.
+Every function in the load test is `return 1`, so this measures the cost of a call and not of real work. One change made things slower: V8 loop unrolling is off, because it can stop the heap limit from ending an endless loop. A script made of small loops takes 26% longer.
 
-The method, all results, the limits and the raw data are in [bench](bench/README.md).
+The method, all results and the raw data are in [bench/README.md](bench/README.md).
 
----
+## Tracing
 
-## 📁 Project Structure
-
-```
-Vortex/
-├── vortex-runtime/          # Rust V8 Execution Engine
-│   ├── src/
-│   │   ├── main.rs          # CLI entrypoint
-│   │   ├── worker.rs        # JsRuntime wrapper
-│   │   ├── ops.rs           # Custom Deno ops (console, sleep)
-│   │   └── bootstrap.js     # JavaScript polyfills
-│   ├── Cargo.toml
-│   └── build.rs             # Snapshot generation
-│
-├── vortex-api/              # Go Control Plane
-│   ├── cmd/server/main.go   # HTTP server entrypoint
-│   └── internal/
-│       ├── api/             # HTTP handlers
-│       ├── runner/          # Process execution pool
-│       ├── store/           # MinIO integration
-│       └── ws/              # WebSocket handler
-│
-├── vortex-cli/              # Go Command-Line Tool
-│   ├── main.go
-│   └── cmd/
-│       ├── root.go          # Base command + config
-│       ├── init.go          # vortex init
-│       ├── deploy.go        # vortex deploy
-│       └── run.go           # vortex run
-│
-├── vortex-web/              # Next.js Dashboard
-│   └── src/
-│       ├── app/             # App Router pages
-│       └── components/      # React components
-│
-├── bench/                   # Benchmark scripts and results
-├── Dockerfile.backend       # Multi-stage Rust + Go build
-├── docker-compose.yml       # Full stack orchestration
-└── README.md
-```
-
----
-
-## 🛠️ Development
-
-### Local Development (Without Docker)
+Tracing uses OpenTelemetry and is off by default. This starts it with [Jaeger](https://www.jaegertracing.io/) at http://localhost:16686:
 
 ```bash
-# Terminal 1: Start MinIO and Redis from the repo root
-docker compose up minio redis
-
-# Terminal 2: Build Rust runtime
-cd vortex-runtime
-cargo build --release
-
-# Terminal 3: Run Go API
-cd vortex-api
-go run cmd/server/main.go
-
-# Terminal 4: Run frontend
-cd vortex-web
-npm ci
-npm run dev
+OTEL_EXPORTER_OTLP_ENDPOINT=http://jaeger:4318 docker compose --profile tracing up --build -d
 ```
 
-### Environment Variables
+To stop Jaeger as well, use `docker compose --profile tracing down`.
 
-| Variable | Default | Description |
-|----------|---------|-------------|
-| `REDIS_ADDR` | `localhost:6379` | Redis connection address |
-| `MINIO_ENDPOINT` | `localhost:9000` | MinIO S3 endpoint |
-| `MINIO_ACCESS_KEY` | `minioadmin` | MinIO access key |
-| `MINIO_SECRET_KEY` | `minioadmin` | MinIO secret key |
-| `VORTEX_RUNTIME_PATH` | Auto-detected | Path to Rust binary |
-| `VORTEX_LISTEN_ADDR` | `127.0.0.1:8080` | Address the API listens on. The Docker image sets `0.0.0.0:8080` |
-| `VORTEX_ALLOWED_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Addresses of the dashboard, separated by commas. Read by the API and the dashboard server |
-| `VORTEX_API_TOKEN` | not set | Token that the API requires. Read by the API, the dashboard server and the CLI |
-| `VORTEX_API_URL` | `http://localhost:8080` | API address that the dashboard server uses |
+![One call in Jaeger](docs/trace.png)
 
-### API Token
+This is one call of `return 1`. Most of the 2.6 ms is the runtime process: starting it, loading V8 and exiting. Loading the code from MinIO takes 0.4 ms, and getting a slot takes almost nothing, because a call never waits for one.
 
-Set `VORTEX_API_TOKEN` to protect the API. Without it, requests are not checked.
+Spans hold the function ID, the outcome, the status and times. They never hold code, output, log text, tokens or tickets. When tracing is on, each log line has the trace ID. Health checks are not traced.
+
+## Decisions
+
+### One process per call
+
+A crash or a memory leak ends with its process, and calls share no memory. Many isolates in one process would start faster, but only V8 would separate them.
+
+### No pool of warm processes
+
+For a function as small as `return 1`, the process is most of the call: 83% of the 2.6 ms in the trace above. A pool of processes that are already started could save about 2 ms per call.
+
+But calls must not share a process, so every call would still need its own new one. The pool would only start it earlier. The CPU work stays the same, so when the CPU is busy, a pool would not allow more calls per second. The API would also have to refill the pool, replace processes that die while idle, stop them all on shutdown, and keep their memory in use between calls.
+
+I chose the simpler code over the 2 ms. For a function that does 50 ms of work, a pool would save about 4%.
+
+I would build it if a load test with realistic functions showed that process start is more than 20% of the p50 time of a call, or if the start itself grew past 10 ms, for example because the runtime has more to load.
+
+### What I would change for real users
+
+- Run each call in a sandbox such as gVisor or Firecracker, away from the API and its credentials.
+- Add user accounts, with a limit on calls and memory for each user.
+- Move tickets to Redis, so that several API servers can run. Put calls in a short queue instead of answering 503 at once.
+- Use a managed object store and a Redis with a password, over TLS.
+- Trace only a share of the calls, and add metrics and alerts.
+
+## Known limits
+
+- **MinIO images.** The official MinIO images were withdrawn, so this uses a community fork, `pgsty/minio`, for local development. The fork continues under the name `pgsty/silo`, so this image gets no more updates.
+- Functions cannot be listed, changed or deleted through the API.
+- Scripts have standard JavaScript, `console` and timers, but no `fetch`, `require` or `import` of packages.
+- A log line can be missing from the live view if the function logs it before the browser is connected. The response always has every line up to the log limit.
+- One very large allocation, such as `new Array(5e7).fill(1)`, can make V8 end the process. The caller then gets a 500.
+- Ten calls at once that each return a list of millions of numbers can use up the 2 GB, and some of them then get a 500.
+- In script errors, column numbers on line 1 are 14 too high.
+- The dashboard loads its editor from a CDN, so it needs internet access.
+- For the packages that the dashboard uses at runtime, `npm audit --omit=dev` reports `dompurify` (high) and `monaco-editor` (moderate). The newest stable Monaco, 0.58.0, contains that DOMPurify version, but both warnings need its `SAFE_FOR_TEMPLATES` option, which Monaco does not use.
+
+## Tests
+
+You need Go 1.21 or newer, Rust 1.88 or newer, and Node 22 or newer. Run these from the root of the repo:
 
 ```bash
-export VORTEX_API_TOKEN="$(openssl rand -hex 32)"
-docker compose up --build
-vortex deploy index.js   # the CLI reads the same variable
+(cd vortex-api && go vet ./... && go test -race ./...)
+(cd vortex-cli && go vet ./... && go test -race ./...)
+(cd vortex-runtime && cargo test --locked)
+(cd vortex-web && npm ci && npm run lint && npm test && npm run build)
 ```
 
-The dashboard server adds the token to its calls, so the browser never receives it. The dashboard has no login, so anyone who can open it can run code through it. For this reason, Docker Compose publishes the dashboard and the API on `127.0.0.1` only.
-
-Log stream tickets are kept in memory, so this works with one API server only.
-
----
-
-## 📚 API Reference
-
-When `VORTEX_API_TOKEN` is set, every `POST` request needs the header `Authorization: Bearer <token>`. Otherwise the status is `401`.
-
-### `POST /deploy`
-
-Deploy a new function.
+With the stack running, this deploys and runs functions through the API and the dashboard, and checks live logs and the memory limit. It also needs `curl` and `jq`:
 
 ```bash
-curl -X POST http://localhost:8080/deploy \
-  -H "Content-Type: application/json" \
-  -d '{"code": "return {hello: \"world\"};"}'
+./scripts/e2e.sh
 ```
 
-**Response:**
-```json
-{
-  "function_id": "a1b2c3d4-e5f6-7890-abcd-ef1234567890"
-}
-```
-
-Errors: `400` invalid JSON or empty code, `413` body larger than 1 MB.
-
-### `POST /execute/{function_id}`
-
-Execute a deployed function.
+This test needs a Redis server:
 
 ```bash
-curl -X POST http://localhost:8080/execute/a1b2c3d4-e5f6-7890-abcd-ef1234567890
+(cd vortex-runtime && REDIS_URL=redis://127.0.0.1:6379 cargo test --locked --test log_delivery -- --ignored)
 ```
 
-**Response:**
-```json
-{
-  "output": { "hello": "world" },
-  "logs": [
-    { "level": "log", "message": "Hello!", "timestamp": "..." }
-  ],
-  "execution_time_ms": 42
-}
-```
+CI runs all of them on every pull request.
 
-If the function throws, the status is `422` and the response has the error and the logs so far:
+## License
 
-```json
-{
-  "error": "Unprocessable Entity",
-  "message": "Error: boom\n    at [vortex:user_script]:2:7",
-  "logs": [
-    { "level": "log", "message": "Hello!", "timestamp": "..." }
-  ],
-  "execution_time_ms": 3
-}
-```
-
-Other errors: `400` invalid function ID, `404` unknown function, `422` too much output, `503` all workers busy, `504` timeout.
-
-### `GET /health`
-
-Health check endpoint.
-
-```bash
-curl http://localhost:8080/health
-```
-
-**Response:**
-```json
-{
-  "status": "healthy",
-  "active_workers": 2,
-  "max_workers": 10
-}
-```
-
-### `WebSocket /ws/{function_id}`
-
-Real-time log streaming during execution.
-
-When `VORTEX_API_TOKEN` is set, first call `POST /ws-ticket/{function_id}`. It returns `{"ticket": "..."}`. Add the ticket to the address as `?ticket=...`. It works once, for that function, for 30 seconds.
-
-```javascript
-const ws = new WebSocket('ws://localhost:8080/ws/a1b2c3d4-...');
-ws.onmessage = (event) => {
-  const log = JSON.parse(event.data);
-  console.log(`[${log.level}] ${log.message}`);
-};
-```
-
----
-
-## 🗺️ Roadmap
-
-- [ ] **Cron Triggers**: Scheduled function execution
-- [ ] **KV Storage**: Durable key-value store per function
-- [ ] **Metrics Dashboard**: Prometheus + Grafana integration
-- [ ] **TypeScript Support**: Direct `.ts` file execution
-- [ ] **WASM Modules**: WebAssembly function support
-
----
-
-## 📄 License
-
-MIT License. See [LICENSE](LICENSE) for details.
-
----
-
-<div align="center">
-
-**Built with ❤️ using Rust, Go, and V8**
-
-[Report Bug](https://github.com/divitsinghall/Vortex/issues) • [Request Feature](https://github.com/divitsinghall/Vortex/issues)
-
-</div>
+[MIT](LICENSE)

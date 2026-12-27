@@ -1,6 +1,3 @@
-// Vortex Runtime Bootstrap JavaScript
-// This file is embedded into the V8 snapshot at compile time.
-
 // Saved here because worker.rs deletes the Deno global before user code runs
 const core = Deno.core;
 const ops = core.ops;
@@ -47,7 +44,6 @@ globalThis.console = {
     debug: (...args) => writeLog('debug', args),
 };
 
-// Global vortex object for future API extensions
 globalThis.vortex = {
     version: '0.1.0',
     platform: 'vortex-runtime',

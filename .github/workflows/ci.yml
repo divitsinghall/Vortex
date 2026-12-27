@@ -97,10 +97,10 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # The tests import TypeScript files directly, which needs Node 22
+      # The tests import TypeScript files directly, which needs Node 22 or newer
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           cache: npm
           cache-dependency-path: vortex-web/package-lock.json
 
@@ -122,10 +122,10 @@ jobs:
       - name: Check that this is an amd64 machine
         run: test "$(uname -m)" = "x86_64"
 
-      # The live log check uses the WebSocket built into Node 22
+      # The live log check uses the WebSocket built into Node 22 and newer
       - uses: actions/setup-node@v7
         with:
-          node-version: 22
+          node-version: 26
           package-manager-cache: false
 
       - uses: docker/setup-buildx-action@v4

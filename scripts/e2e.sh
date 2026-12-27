@@ -38,6 +38,9 @@ check() {
 curl -sS -o /dev/null --retry 30 --retry-delay 1 --retry-all-errors "$dashboard"
 echo "ok: the dashboard page loads"
 
+curl -sS --fail -o /dev/null "$dashboard/api/health"
+echo "ok: the dashboard can reach the backend"
+
 post 201 "$api/deploy" "$token" '{"code": "console.log(\"hello\"); return { sum: 1 + 2 };"}'
 id=$(jq -r .function_id "$response")
 echo "ok: deployed $id"
@@ -57,6 +60,7 @@ check "a script error returns 422 with the message" '.message | contains("boom")
 check "a script error returns the logs so far" '.logs[0].message == "before"'
 
 node "$(dirname "$0")/live_logs.mjs"
+node "$(dirname "$0")/memory_limit.mjs"
 
 if [ -n "$token" ]; then
   post 401 "$api/execute/$id" "wrong-token" '{}'

@@ -8,25 +8,16 @@ import { useVortexStore, LogEntry } from '@/store/useVortexStore';
 const WS_BASE_URL = process.env.NEXT_PUBLIC_WS_URL || 'ws://localhost:8080';
 
 /**
- * Hook for real-time log streaming via WebSocket
+ * Adds the live logs of a running function to the console.
  *
- * Connects to /ws/{functionId} on the API when a function is running
- * and appends incoming log messages to the console in real-time.
- *
- * # Race Condition Note (MVP Acceptable)
- *
- * The WebSocket connection might be established AFTER the function has started
- * executing. This means the client may miss the first few log messages.
- * This is acceptable for MVP as it still provides value for longer-running functions.
- *
- * @param functionId - The function ID to stream logs for, or null if not streaming
+ * Lines logged before the WebSocket is connected are missed. useRunFunction replaces the
+ * live lines with the full logs when the call ends.
  */
 export function useLogStream(functionId: string | null) {
     const wsRef = useRef<WebSocket | null>(null);
     const { appendLog, status } = useVortexStore();
 
     useEffect(() => {
-        // Only connect when we have a function ID and the function is running
         if (!functionId || status !== 'running') {
             return;
         }
@@ -64,9 +55,7 @@ export function useLogStream(functionId: string | null) {
 
             ws.onmessage = (event) => {
                 try {
-                    // Parse the log entry JSON from the Rust runtime
                     const logEntry: LogEntry = JSON.parse(event.data);
-                    // Append to the console output in real-time
                     appendLog(logEntry);
                 } catch (e) {
                     console.error('[useLogStream] Failed to parse log message:', e);
@@ -84,7 +73,6 @@ export function useLogStream(functionId: string | null) {
         };
         connect();
 
-        // Cleanup on unmount or when dependencies change
         return () => {
             stopped = true;
             if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) {
@@ -95,9 +83,6 @@ export function useLogStream(functionId: string | null) {
         };
     }, [functionId, status, appendLog]);
 
-    /**
-     * Manually disconnect the WebSocket
-     */
     const disconnect = useCallback(() => {
         if (wsRef.current) {
             wsRef.current.close();

@@ -1,12 +1,4 @@
-//! VortexWorker - The core runtime wrapper for executing JavaScript.
-//!
-//! This module provides the main abstraction for running JavaScript code
-//! in a V8 isolate. It handles:
-//! - V8 isolate initialization via deno_core
-//! - Custom op registration for console capture and timing
-//! - Event loop execution for async/await support
-//! - Result collection with timing metrics
-//! - Real-time log streaming via Redis Pub/Sub (optional)
+//! Runs scripts in a V8 isolate and collects their output and logs.
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
@@ -44,21 +36,18 @@ impl Default for Limits {
     }
 }
 
-/// Result of executing a JavaScript script in the Vortex runtime.
+/// What one script returned and logged.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct ExecutionResult {
-    /// The return value of the script (last expression result), if any
+    /// The value that the script returned, if any
     pub output: Option<Value>,
     /// Why the script failed, if it did
     pub error: Option<String>,
-    /// All captured log entries from console.log, console.error, etc.
     pub logs: Vec<LogEntry>,
-    /// Total execution time in milliseconds
     pub execution_time_ms: u64,
 }
 
-// Define our extension that registers custom ops
-// Now includes both LogStorage and RedisPublisherState
+// The name must match the extension in build.rs
 extension!(
     vortex_runtime,
     ops = [op_log, op_get_time_ms, op_sleep],
@@ -98,35 +87,10 @@ async fn publish_logs(
     }
 }
 
-/// VortexWorker - A JavaScript runtime built on deno_core.
-///
-/// # Architecture
-///
-/// The worker wraps a `JsRuntime` (which manages a V8 isolate) and provides:
-/// - **Sandboxing**: No file system or network access by default
-/// - **Log Capture**: Console output is intercepted and stored
-/// - **Async Support**: Full async/await via tokio event loop integration
-/// - **Metrics**: Execution timing for performance monitoring
-/// - **Real-time Streaming**: Optional Redis Pub/Sub for live log streaming
-///
-/// # Example
-///
-/// ```rust,no_run
-/// use vortex_runtime::VortexWorker;
-///
-/// #[tokio::main]
-/// async fn main() -> anyhow::Result<()> {
-///     let mut worker = VortexWorker::new()?;
-///     let result = worker.run("console.log('Hello!'); 42").await;
-///     println!("Output: {:?}", result.output);
-///     println!("Logs: {:?}", result.logs);
-///     Ok(())
-/// }
-/// ```
+/// One V8 isolate with its logs. Scripts have no access to files or the network,
+/// because no op offers it.
 pub struct VortexWorker {
-    /// The underlying V8 runtime
     runtime: JsRuntime,
-    /// Shared storage for capturing console.log output
     log_storage: LogStorage,
     /// Sends logs to the publish thread, if Redis is configured
     redis_pub: RedisPublisherState,
@@ -137,48 +101,25 @@ pub struct VortexWorker {
 }
 
 impl VortexWorker {
-    /// Create a new VortexWorker with a fresh V8 isolate.
-    ///
-    /// This loads the startup snapshot, which already contains bootstrap.js.
-    ///
-    /// # Errors
-    ///
-    /// Returns an error if the runtime setup script fails.
+    /// Creates a worker without live logs and with the default limits.
     pub fn new() -> Result<Self> {
-        Self::new_with_redis(None, None, Limits::default())
+        Self::new_with_redis(None, None, None, Limits::default())
     }
 
-    /// Create a new VortexWorker with optional Redis Pub/Sub support.
-    ///
-    /// When a Redis client and function ID are provided, logs will be
-    /// published in real-time to the Redis channel `logs:{function_id}`.
-    ///
-    /// # Arguments
-    ///
-    /// * `redis_client` - Optional Redis client for pub/sub
-    /// * `function_id` - Optional function ID for the Redis channel name
-    ///
-    /// # Architecture: Non-blocking Redis Publishing
-    ///
-    /// To avoid blocking the V8 event loop, we use a "fire-and-forget" pattern:
-    /// 1. op_log sends messages through an unbounded mpsc channel
-    /// 2. A background thread receives messages and publishes to Redis
-    /// 3. The op returns immediately without waiting for Redis confirmation
-    ///
-    /// This ensures JavaScript execution remains fast even if Redis is slow.
+    /// Creates a worker. Logs are also published to the Redis channel `logs:{function_id}`
+    /// if a client and a function ID are given. The trace ID is added to every log.
     pub fn new_with_redis(
         redis_client: Option<redis::Client>,
         function_id: Option<String>,
+        trace_id: Option<String>,
         limits: Limits,
     ) -> Result<Self> {
-        // Create shared log storage that ops can write to
-        let log_storage: LogStorage = Rc::new(RefCell::new(LogBuffer::new(limits.max_log_bytes)));
+        let log_storage: LogStorage =
+            Rc::new(RefCell::new(LogBuffer::new(limits.max_log_bytes, trace_id)));
 
-        // Create Redis publisher state (initially None)
         let redis_pub_state: RedisPublisherState = Rc::new(RefCell::new(None));
         let mut publish_done = None;
 
-        // If Redis client and function ID are provided, set up the publisher
         if let (Some(client), Some(func_id)) = (redis_client, function_id) {
             let (tx, rx) = mpsc::unbounded_channel::<String>();
             redis_pub_state
@@ -199,9 +140,8 @@ impl VortexWorker {
             publish_done = Some(done_rx);
         }
 
-        // Build the runtime with our extension
-        // Note: We intentionally don't add deno_fs, deno_net, etc.
-        // to maintain a secure sandbox
+        // Extensions such as deno_fs and deno_net are left out on purpose, so scripts
+        // cannot reach files or the network
         let max_heap_bytes = limits.max_heap_mb * 1024 * 1024;
         let mut runtime = JsRuntime::new(RuntimeOptions {
             extensions: vec![vortex_runtime::init_ops(
@@ -316,14 +256,12 @@ impl VortexWorker {
             .with_event_loop_promise(call, PollEventLoopOptions::default())
             .await?;
 
-        // Try to get the result value
         let output = {
             let scope = &mut self.runtime.handle_scope();
             // Catches the exception that V8 throws for a BigInt or a circular object
             let scope = &mut v8::TryCatch::new(scope);
             let local = v8::Local::new(scope, resolved);
 
-            // Convert V8 value to serde_json
             if local.is_undefined() || local.is_null() {
                 None
             } else if let Some(json) = v8::json::stringify(scope, local) {
@@ -421,7 +359,6 @@ mod tests {
     fn test_basic_execution() {
         run_with_v8(|| async {
             let mut worker = VortexWorker::new().unwrap();
-            // Use explicit return since async IIFE requires it
             let result = worker.run("return 1 + 1").await;
             assert_eq!(result.output, Some(serde_json::json!(2)));
         });

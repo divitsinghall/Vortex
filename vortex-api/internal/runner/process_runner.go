@@ -10,21 +10,26 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+
+	"go.opentelemetry.io/otel/codes"
+
+	"github.com/vortex/vortex-api/internal/tracing"
 )
 
 // ExecutionResult is the JSON that vortex-runtime prints.
 type ExecutionResult struct {
-	Output          interface{} `json:"output"`
-	Error           string      `json:"error"` // set when the script failed
-	Logs            []LogEntry  `json:"logs"`
-	ExecutionTimeMs uint64      `json:"execution_time_ms"`
+	// Kept as text, because a decoded list of numbers takes about 30 times more memory
+	Output          json.RawMessage `json:"output"`
+	Error           string          `json:"error"` // set when the script failed
+	Logs            []LogEntry      `json:"logs"`
+	ExecutionTimeMs uint64          `json:"execution_time_ms"`
 }
 
-// LogEntry is one line of console output.
 type LogEntry struct {
 	Timestamp string `json:"timestamp"`
 	Level     string `json:"level"`
 	Message   string `json:"message"`
+	TraceID   string `json:"trace_id,omitempty"` // empty when tracing is off
 }
 
 // Errors that the API turns into specific status codes.
@@ -51,7 +56,6 @@ type ProcessRunner struct {
 	redisURL       string // empty when live logs are off
 }
 
-// ProcessRunnerConfig holds the settings of a ProcessRunner.
 type ProcessRunnerConfig struct {
 	BinaryPath     string
 	MaxConcurrent  int           // most processes at once
@@ -80,14 +84,11 @@ func NewProcessRunner(cfg ProcessRunnerConfig) *ProcessRunner {
 //
 // An error in the script is not a Go error. It is reported in ExecutionResult.Error.
 func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*ExecutionResult, error) {
-	// Fail at once when every slot is taken, so waiting calls cannot pile up
-	select {
-	case r.semaphore <- struct{}{}:
-		defer func() { <-r.semaphore }()
-	default:
+	if !r.getSlot(ctx) {
 		log.Printf("Worker pool full, rejecting execution for function %s", functionID)
 		return nil, ErrCapacityExceeded
 	}
+	defer func() { <-r.semaphore }()
 
 	// The process is killed when this context ends
 	execCtx, cancel := context.WithTimeout(ctx, r.defaultTimeout)
@@ -98,6 +99,9 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 	if r.redisURL != "" {
 		args = append(args, "--redis-url", r.redisURL, "--function-id", functionID)
 	}
+	if traceID := tracing.TraceID(ctx); traceID != "" {
+		args = append(args, "--trace-id", traceID)
+	}
 	cmd := exec.CommandContext(execCtx, r.binaryPath, args...)
 
 	// Not nil, because nil would pass on the storage password and the API token
@@ -106,7 +110,6 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 	// Not a temp file, because parallel calls to one function would share it
 	cmd.Stdin = strings.NewReader(code)
 
-	// cancel kills the process
 	stdout := &limitedBuffer{stop: cancel}
 	stderr := &limitedBuffer{stop: cancel}
 	cmd.Stdout = stdout
@@ -115,7 +118,13 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 	log.Printf("Executing function %s via %s", functionID, r.binaryPath)
 	startTime := time.Now()
 
+	_, span := tracing.Start(ctx, "run process")
 	err := cmd.Run()
+	if err != nil {
+		// Without the error, because it can hold output of the process
+		span.SetStatus(codes.Error, "")
+	}
+	span.End()
 	elapsed := time.Since(startTime)
 
 	if stdout.exceeded || stderr.exceeded {
@@ -151,12 +160,25 @@ func (r *ProcessRunner) Execute(ctx context.Context, functionID, code string) (*
 	return &result, nil
 }
 
-// CurrentWorkers returns the number of currently running executions.
+// getSlot takes a worker slot if one is free. The caller must give it back.
+func (r *ProcessRunner) getSlot(ctx context.Context) bool {
+	_, span := tracing.Start(ctx, "get slot")
+	defer span.End()
+
+	// Fails at once when every slot is taken, so waiting calls cannot pile up
+	select {
+	case r.semaphore <- struct{}{}:
+		return true
+	default:
+		span.SetStatus(codes.Error, "")
+		return false
+	}
+}
+
 func (r *ProcessRunner) CurrentWorkers() int {
 	return len(r.semaphore)
 }
 
-// MaxWorkers returns the maximum concurrent worker capacity.
 func (r *ProcessRunner) MaxWorkers() int {
 	return cap(r.semaphore)
 }

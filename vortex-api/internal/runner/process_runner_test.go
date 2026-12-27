@@ -45,8 +45,8 @@ func TestRuntimeDoesNotInheritSecrets(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if result.Output != "" {
-		t.Fatalf("the runtime can read %q from the environment", result.Output)
+	if string(result.Output) != `""` {
+		t.Fatalf("the runtime can read %s from the environment", result.Output)
 	}
 }
 
@@ -69,8 +69,8 @@ echo "{\"output\":$code,\"logs\":[],\"execution_time_ms\":1}"`)
 				t.Errorf("call failed: %v", err)
 				return
 			}
-			if result.Output != float64(42) {
-				t.Errorf("output is %v, want 42", result.Output)
+			if string(result.Output) != "42" {
+				t.Errorf("output is %s, want 42", result.Output)
 			}
 		}()
 	}

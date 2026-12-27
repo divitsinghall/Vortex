@@ -8,7 +8,6 @@ import (
 	"github.com/vortex/vortex-api/internal/runner"
 )
 
-// ErrorResponse is a structured error response for the API.
 type ErrorResponse struct {
 	Error   string `json:"error"`
 	Message string `json:"message,omitempty"`
@@ -21,7 +20,6 @@ type ScriptErrorResponse struct {
 	ExecutionTimeMs uint64            `json:"execution_time_ms"`
 }
 
-// WriteJSON writes a JSON response with the given status code.
 func WriteJSON(w http.ResponseWriter, status int, data interface{}) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
@@ -30,14 +28,13 @@ func WriteJSON(w http.ResponseWriter, status int, data interface{}) {
 	}
 }
 
-// WriteError writes a structured error response.
+// WriteError logs err, but sends only the message, because err can hold internal details.
 func WriteError(w http.ResponseWriter, status int, message string, err error) {
 	resp := ErrorResponse{
 		Error:   http.StatusText(status),
 		Message: message,
 	}
 
-	// Log the full error for debugging, but don't expose to client
 	if err != nil {
 		log.Printf("API Error [%d]: %s - %v", status, message, err)
 	} else {
