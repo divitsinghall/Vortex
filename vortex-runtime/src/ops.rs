@@ -162,8 +162,7 @@ pub fn op_get_time_ms() -> f64 {
 /// Async sleep operation backed by tokio.
 ///
 /// This replaces the busy-wait setTimeout loop with proper async sleeping.
-/// The tokio runtime will properly yield the thread during the sleep,
-/// allowing thousands of concurrent tenants without burning CPU cycles.
+/// The tokio runtime will properly yield the thread during the sleep.
 ///
 /// # Arguments
 /// * `delay_ms` - The number of milliseconds to sleep
