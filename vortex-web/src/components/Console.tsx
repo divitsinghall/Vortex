@@ -4,6 +4,7 @@ import { Play, CheckCircle2, XCircle, Loader2, Terminal, Clock, Braces } from 'l
 import { Button } from '@/components/ui/button';
 import { useVortexStore, ExecutionStatus } from '@/store/useVortexStore';
 import { useRunFunction } from '@/hooks/useRunFunction';
+import { formatTime } from '@/lib/formatTime';
 
 function StatusBadge({ status }: { status: ExecutionStatus }) {
     const configs: Record<ExecutionStatus, { label: string; className: string; icon: React.ReactNode }> = {
@@ -139,8 +140,8 @@ export function Console() {
                                     key={index}
                                     className="flex items-start gap-2 text-sm group"
                                 >
-                                    <span className="text-muted-foreground/60 text-xs font-mono min-w-[80px] pt-0.5">
-                                        {log.timestamp}
+                                    <span className="text-muted-foreground/60 text-xs font-mono shrink-0 pt-0.5">
+                                        {formatTime(log.timestamp)}
                                     </span>
                                     <span className={`${logColor(log.level)} whitespace-pre-wrap break-all`}>
                                         [{log.level}] {log.message}
