@@ -117,6 +117,8 @@ A script that reaches the heap limit fails with `memory limit exceeded`. V8 need
 
 The buffers behind typed arrays (`Uint8Array` and similar) are stored outside the V8 heap, so the heap limit does not count them. Set a memory limit on the container as well.
 
+Known limit: in script errors, column numbers on line 1 are 14 too high, because the runtime places the code inside an async function. Line numbers and all other columns are correct.
+
 ### 🌊 Real-Time Observability
 
 Console output streams to your terminal in real-time via Redis Pub/Sub:

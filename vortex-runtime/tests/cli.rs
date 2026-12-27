@@ -146,6 +146,9 @@ fn unserializable_return_value_is_an_error() {
         ("bigint", "return 10n;", "BigInt"),
         ("nested-bigint", "return { a: 1n };", "BigInt"),
         ("circular", "const a = {}; a.self = a; return a;", "circular structure"),
+        ("function", "return () => 1;", "type is function"),
+        ("symbol", "return Symbol('x');", "type is symbol"),
+        ("half-character", "return '\\ud800';", "hex escape"),
     ];
     for (name, code, expected) in cases {
         let output = run_script(name, code);
@@ -155,6 +158,22 @@ fn unserializable_return_value_is_an_error() {
         let error = result["error"].as_str().unwrap_or("no error");
         assert!(error.starts_with("return value cannot be converted to JSON"), "{name}: {error}");
         assert!(error.contains(expected), "{name}: {error}");
+    }
+}
+
+#[test]
+fn values_with_a_json_form_are_not_errors() {
+    let cases = [
+        ("nothing", "", serde_json::Value::Null),
+        ("undefined", "return undefined;", serde_json::Value::Null),
+        ("null", "return null;", serde_json::Value::Null),
+        ("undefined-text", "return 'undefined';", serde_json::json!("undefined")),
+        ("nested", "return { a: 1, f() {} };", serde_json::json!({ "a": 1 })),
+    ];
+    for (name, code, expected) in cases {
+        let result = parse_stdout(&run_script(name, code));
+        assert!(result.get("error").is_none(), "{name}: {result}");
+        assert_eq!(result["output"], expected, "{name}");
     }
 }
 

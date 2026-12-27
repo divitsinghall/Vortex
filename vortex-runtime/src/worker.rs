@@ -322,8 +322,15 @@ impl VortexWorker {
             if local.is_undefined() || local.is_null() {
                 None
             } else if let Some(json) = v8::json::stringify(scope, local) {
-                // Functions and symbols have no JSON form, so they become null
-                serde_json::from_str(&json.to_rust_string_lossy(scope)).ok()
+                let json = json.to_rust_string_lossy(scope);
+                // V8 returns this text for functions and symbols
+                if json == "undefined" {
+                    let kind = local.type_of(scope).to_rust_string_lossy(scope);
+                    return Err(anyhow!("return value cannot be converted to JSON: type is {}", kind));
+                }
+                let value = serde_json::from_str(&json)
+                    .map_err(|e| anyhow!("return value cannot be converted to JSON: {}", e))?;
+                Some(value)
             } else {
                 let mut reason = "unknown reason".to_string();
                 if let Some(exception) = scope.exception() {
