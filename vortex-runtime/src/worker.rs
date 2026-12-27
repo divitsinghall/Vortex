@@ -81,7 +81,7 @@ async fn publish_logs(
     let mut connection = match client.get_multiplexed_async_connection().await {
         Ok(connection) => connection,
         Err(e) => {
-            eprintln!("Failed to connect to Redis (logs won't stream): {}", e);
+            eprintln!("Failed to connect to Redis (logs won't stream): {e}");
             return;
         }
     };
@@ -93,7 +93,7 @@ async fn publish_logs(
             .query_async(&mut connection)
             .await;
         if let Err(e) = result {
-            eprintln!("Redis publish error (non-fatal): {}", e);
+            eprintln!("Redis publish error (non-fatal): {e}");
         }
     }
 }
@@ -186,7 +186,7 @@ impl VortexWorker {
                 .replace(RedisPublisher { sender: tx });
 
             // A separate thread, so logs still arrive while a script keeps V8 busy
-            let channel = format!("logs:{}", func_id);
+            let channel = format!("logs:{func_id}");
             let (done_tx, done_rx) = oneshot::channel();
             let publish_runtime = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -247,7 +247,7 @@ impl VortexWorker {
     fn remove_deno_global(&mut self) -> Result<()> {
         self.runtime
             .execute_script("[vortex:setup]", "delete globalThis.Deno;")
-            .map_err(|e| anyhow!("Runtime setup failed: {}", e))?;
+            .map_err(|e| anyhow!("Runtime setup failed: {e}"))?;
         Ok(())
     }
 
@@ -332,12 +332,11 @@ impl VortexWorker {
                 if json == "undefined" {
                     let kind = local.type_of(scope).to_rust_string_lossy(scope);
                     return Err(anyhow!(
-                        "return value cannot be converted to JSON: type is {}",
-                        kind
+                        "return value cannot be converted to JSON: type is {kind}"
                     ));
                 }
                 let value = serde_json::from_str(&json)
-                    .map_err(|e| anyhow!("return value cannot be converted to JSON: {}", e))?;
+                    .map_err(|e| anyhow!("return value cannot be converted to JSON: {e}"))?;
                 Some(value)
             } else {
                 let mut reason = "unknown reason".to_string();
@@ -345,8 +344,7 @@ impl VortexWorker {
                     reason = exception.to_rust_string_lossy(scope);
                 }
                 return Err(anyhow!(
-                    "return value cannot be converted to JSON: {}",
-                    reason
+                    "return value cannot be converted to JSON: {reason}"
                 ));
             }
         };

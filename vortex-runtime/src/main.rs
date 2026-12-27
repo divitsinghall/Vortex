@@ -75,11 +75,11 @@ struct CliArgs {
 fn parse_limit(name: &str, value: &str) -> Result<usize> {
     let limit = value
         .parse()
-        .map_err(|_| anyhow!("{} must be a whole number, got '{}'", name, value))?;
+        .map_err(|_| anyhow!("{name} must be a whole number, got '{value}'"))?;
 
     // V8 treats a heap limit of 0 as "use the default"
     if limit == 0 {
-        return Err(anyhow!("{} must be more than 0", name));
+        return Err(anyhow!("{name} must be more than 0"));
     }
     Ok(limit)
 }
@@ -164,7 +164,7 @@ async fn main() {
     V8::set_flags_from_string("--no-turboshaft-loop-unrolling");
 
     if let Err(e) = run().await {
-        eprintln!("Error: {}", e);
+        eprintln!("Error: {e}");
         process::exit(1);
     }
 }
@@ -174,7 +174,7 @@ async fn run() -> Result<()> {
     let cli_args = parse_args()?;
 
     let code = if cli_args.file_path == "-" {
-        io::read_to_string(io::stdin()).map_err(|e| anyhow!("Failed to read stdin: {}", e))?
+        io::read_to_string(io::stdin()).map_err(|e| anyhow!("Failed to read stdin: {e}"))?
     } else {
         fs::read_to_string(&cli_args.file_path)
             .map_err(|e| anyhow!("Failed to read file '{}': {}", cli_args.file_path, e))?
@@ -184,7 +184,7 @@ async fn run() -> Result<()> {
     let redis_client = if let Some(ref url) = cli_args.redis_url {
         Some(
             redis::Client::open(url.as_str())
-                .map_err(|e| anyhow!("Failed to create Redis client: {}", e))?,
+                .map_err(|e| anyhow!("Failed to create Redis client: {e}"))?,
         )
     } else {
         None
@@ -193,7 +193,7 @@ async fn run() -> Result<()> {
     // Create worker with optional Redis support
     let mut worker =
         VortexWorker::new_with_redis(redis_client, cli_args.function_id, cli_args.limits)
-            .map_err(|e| anyhow!("Failed to initialize runtime: {}", e))?;
+            .map_err(|e| anyhow!("Failed to initialize runtime: {e}"))?;
 
     let result = worker.run(&code).await;
 
@@ -210,9 +210,9 @@ async fn run() -> Result<()> {
 
     // Output JSON to stdout
     let json =
-        serde_json::to_string(&output).map_err(|e| anyhow!("Failed to serialize output: {}", e))?;
+        serde_json::to_string(&output).map_err(|e| anyhow!("Failed to serialize output: {e}"))?;
 
-    println!("{}", json);
+    println!("{json}");
 
     Ok(())
 }

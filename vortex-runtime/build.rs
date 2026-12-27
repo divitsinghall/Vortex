@@ -54,5 +54,5 @@ fn main() {
     println!("cargo:rerun-if-changed=src/bootstrap.js");
     println!("cargo:rerun-if-changed=src/ops.rs");
     println!("cargo:rerun-if-changed=build.rs");
-    println!("cargo:warning=V8 Snapshot written to {:?}", snapshot_path);
+    println!("cargo:warning=V8 Snapshot written to {snapshot_path:?}");
 }
