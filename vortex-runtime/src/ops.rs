@@ -207,7 +207,7 @@ mod tests {
                 .map(|d| d.as_millis() as f64)
                 .unwrap_or(0.0)
         };
-        
+
         let time1 = get_time();
         std::thread::sleep(std::time::Duration::from_millis(10));
         let time2 = get_time();

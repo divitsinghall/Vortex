@@ -78,7 +78,8 @@ fn runtime_failure_still_exits_with_1() {
 
 #[test]
 fn endless_allocation_is_stopped() {
-    let code = "console.log('before'); const a = []; while (true) { a.push(new Array(1000).fill(1.5)); }";
+    let code =
+        "console.log('before'); const a = []; while (true) { a.push(new Array(1000).fill(1.5)); }";
     let output = run_script("memory", code);
     assert_eq!(output.status.code(), Some(0));
 
@@ -117,7 +118,10 @@ fn log_loop_is_truncated() {
         }
     }
     assert_eq!(truncated_lines, 1);
-    assert!(logs.last().unwrap()["message"].as_str().unwrap().contains("logs truncated"));
+    assert!(logs.last().unwrap()["message"]
+        .as_str()
+        .unwrap()
+        .contains("logs truncated"));
 }
 
 #[test]
@@ -145,7 +149,11 @@ fn unserializable_return_value_is_an_error() {
     let cases = [
         ("bigint", "return 10n;", "BigInt"),
         ("nested-bigint", "return { a: 1n };", "BigInt"),
-        ("circular", "const a = {}; a.self = a; return a;", "circular structure"),
+        (
+            "circular",
+            "const a = {}; a.self = a; return a;",
+            "circular structure",
+        ),
         ("function", "return () => 1;", "type is function"),
         ("symbol", "return Symbol('x');", "type is symbol"),
         ("half-character", "return '\\ud800';", "hex escape"),
@@ -156,7 +164,10 @@ fn unserializable_return_value_is_an_error() {
 
         let result = parse_stdout(&output);
         let error = result["error"].as_str().unwrap_or("no error");
-        assert!(error.starts_with("return value cannot be converted to JSON"), "{name}: {error}");
+        assert!(
+            error.starts_with("return value cannot be converted to JSON"),
+            "{name}: {error}"
+        );
         assert!(error.contains(expected), "{name}: {error}");
     }
 }
@@ -167,8 +178,16 @@ fn values_with_a_json_form_are_not_errors() {
         ("nothing", "", serde_json::Value::Null),
         ("undefined", "return undefined;", serde_json::Value::Null),
         ("null", "return null;", serde_json::Value::Null),
-        ("undefined-text", "return 'undefined';", serde_json::json!("undefined")),
-        ("nested", "return { a: 1, f() {} };", serde_json::json!({ "a": 1 })),
+        (
+            "undefined-text",
+            "return 'undefined';",
+            serde_json::json!("undefined"),
+        ),
+        (
+            "nested",
+            "return { a: 1, f() {} };",
+            serde_json::json!({ "a": 1 }),
+        ),
     ];
     for (name, code, expected) in cases {
         let result = parse_stdout(&run_script(name, code));
@@ -182,8 +201,16 @@ fn error_lines_match_the_user_file() {
     let cases = [
         ("first-line", "throw new Error('boom');", 1),
         ("third-line", "// one\n// two\nthrow new Error('boom');", 3),
-        ("after-await", "// one\nawait null;\nthrow new Error('boom');", 3),
-        ("in-timer", "// one\nsetTimeout(() => {\n  throw new Error('boom');\n}, 1);", 3),
+        (
+            "after-await",
+            "// one\nawait null;\nthrow new Error('boom');",
+            3,
+        ),
+        (
+            "in-timer",
+            "// one\nsetTimeout(() => {\n  throw new Error('boom');\n}, 1);",
+            3,
+        ),
         ("syntax", "// one\nreturn (;", 2),
         ("ends-with-comment", "null.x; // comment", 1),
     ];
@@ -191,10 +218,17 @@ fn error_lines_match_the_user_file() {
         let output = run_script(name, code);
         let result = parse_stdout(&output);
         let error = result["error"].as_str().unwrap_or("no error");
-        assert!(error.contains(&format!("[vortex:user_script]:{line}:")), "{name}: {error}");
+        assert!(
+            error.contains(&format!("[vortex:user_script]:{line}:")),
+            "{name}: {error}"
+        );
 
         // The function that wraps the script must not show up as an extra line
-        assert_eq!(error.matches("[vortex:user_script]").count(), 1, "{name}: {error}");
+        assert_eq!(
+            error.matches("[vortex:user_script]").count(),
+            1,
+            "{name}: {error}"
+        );
     }
 }
 
@@ -207,7 +241,12 @@ fn code_can_be_read_from_stdin() {
         .spawn()
         .unwrap();
     // take() closes stdin after the write, which tells the runtime the code is complete
-    child.stdin.take().unwrap().write_all(b"return 'from stdin';").unwrap();
+    child
+        .stdin
+        .take()
+        .unwrap()
+        .write_all(b"return 'from stdin';")
+        .unwrap();
 
     let output = child.wait_with_output().unwrap();
     assert_eq!(output.status.code(), Some(0));

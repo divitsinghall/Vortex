@@ -18,7 +18,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use tokio::sync::{mpsc, oneshot};
 
-use crate::ops::{op_get_time_ms, op_log, op_sleep, LogBuffer, LogEntry, LogStorage, RedisPublisher, RedisPublisherState};
+use crate::ops::{
+    op_get_time_ms, op_log, op_sleep, LogBuffer, LogEntry, LogStorage, RedisPublisher,
+    RedisPublisherState,
+};
 
 /// V8 heap with bootstrap.js already loaded, created by build.rs.
 static STARTUP_SNAPSHOT: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/VORTEX_SNAPSHOT.bin"));
@@ -170,7 +173,7 @@ impl VortexWorker {
     ) -> Result<Self> {
         // Create shared log storage that ops can write to
         let log_storage: LogStorage = Rc::new(RefCell::new(LogBuffer::new(limits.max_log_bytes)));
-        
+
         // Create Redis publisher state (initially None)
         let redis_pub_state: RedisPublisherState = Rc::new(RefCell::new(None));
         let mut publish_done = None;
@@ -178,7 +181,9 @@ impl VortexWorker {
         // If Redis client and function ID are provided, set up the publisher
         if let (Some(client), Some(func_id)) = (redis_client, function_id) {
             let (tx, rx) = mpsc::unbounded_channel::<String>();
-            redis_pub_state.borrow_mut().replace(RedisPublisher { sender: tx });
+            redis_pub_state
+                .borrow_mut()
+                .replace(RedisPublisher { sender: tx });
 
             // A separate thread, so logs still arrive while a script keeps V8 busy
             let channel = format!("logs:{}", func_id);
@@ -326,7 +331,10 @@ impl VortexWorker {
                 // V8 returns this text for functions and symbols
                 if json == "undefined" {
                     let kind = local.type_of(scope).to_rust_string_lossy(scope);
-                    return Err(anyhow!("return value cannot be converted to JSON: type is {}", kind));
+                    return Err(anyhow!(
+                        "return value cannot be converted to JSON: type is {}",
+                        kind
+                    ));
                 }
                 let value = serde_json::from_str(&json)
                     .map_err(|e| anyhow!("return value cannot be converted to JSON: {}", e))?;
@@ -336,7 +344,10 @@ impl VortexWorker {
                 if let Some(exception) = scope.exception() {
                     reason = exception.to_rust_string_lossy(scope);
                 }
-                return Err(anyhow!("return value cannot be converted to JSON: {}", reason));
+                return Err(anyhow!(
+                    "return value cannot be converted to JSON: {}",
+                    reason
+                ));
             }
         };
 
@@ -599,7 +610,13 @@ mod tests {
             }
             assert_eq!(
                 logs,
-                vec!["log: a 1", "info: b", "warn: c", "error: d {\"e\":1}", "debug: f"]
+                vec![
+                    "log: a 1",
+                    "info: b",
+                    "warn: c",
+                    "error: d {\"e\":1}",
+                    "debug: f"
+                ]
             );
         });
     }

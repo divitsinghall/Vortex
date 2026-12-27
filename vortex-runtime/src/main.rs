@@ -182,15 +182,18 @@ async fn run() -> Result<()> {
 
     // Create Redis client if URL is provided
     let redis_client = if let Some(ref url) = cli_args.redis_url {
-        Some(redis::Client::open(url.as_str())
-            .map_err(|e| anyhow!("Failed to create Redis client: {}", e))?)
+        Some(
+            redis::Client::open(url.as_str())
+                .map_err(|e| anyhow!("Failed to create Redis client: {}", e))?,
+        )
     } else {
         None
     };
 
     // Create worker with optional Redis support
-    let mut worker = VortexWorker::new_with_redis(redis_client, cli_args.function_id, cli_args.limits)
-        .map_err(|e| anyhow!("Failed to initialize runtime: {}", e))?;
+    let mut worker =
+        VortexWorker::new_with_redis(redis_client, cli_args.function_id, cli_args.limits)
+            .map_err(|e| anyhow!("Failed to initialize runtime: {}", e))?;
 
     let result = worker.run(&code).await;
 
@@ -206,11 +209,10 @@ async fn run() -> Result<()> {
     };
 
     // Output JSON to stdout
-    let json = serde_json::to_string(&output)
-        .map_err(|e| anyhow!("Failed to serialize output: {}", e))?;
+    let json =
+        serde_json::to_string(&output).map_err(|e| anyhow!("Failed to serialize output: {}", e))?;
 
     println!("{}", json);
 
     Ok(())
 }
-
