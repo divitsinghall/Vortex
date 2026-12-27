@@ -127,9 +127,11 @@ A crash or a memory leak ends with its process, and calls share no memory. Many 
 
 ### No pool of warm processes
 
-Starting a process, running `return 1` and exiting takes about 1.7 ms (p50, see [bench](bench/README.md)). A pool of processes that are already started could save at most that much per call. In return, the API would have to refill the pool, replace processes that die while idle, stop them all on shutdown, and keep their memory in use between calls. That is a lot of code for less than 2 ms.
+For a function as small as `return 1`, the process is most of the call: 83% of the 2.6 ms in the trace above. A pool of processes that are already started could save about 2 ms per call.
 
-For a function as small as `return 1`, the process is most of the call, so a pool would raise the calls per second in the load test. For a function that does 50 ms of work, it would save about 3%.
+But calls must not share a process, so every call would still need its own new one. The pool would only start it earlier. The CPU work stays the same, so when the CPU is busy, a pool would not allow more calls per second. The API would also have to refill the pool, replace processes that die while idle, stop them all on shutdown, and keep their memory in use between calls.
+
+I chose the simpler code over the 2 ms. For a function that does 50 ms of work, a pool would save about 4%.
 
 I would build it if a load test with realistic functions showed that process start is more than 20% of the p50 time of a call, or if the start itself grew past 10 ms, for example because the runtime has more to load.
 
